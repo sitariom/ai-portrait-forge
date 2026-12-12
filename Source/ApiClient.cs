@@ -96,6 +96,10 @@ namespace Avatar
                             requestTemplate = s.genericRequestTemplate;
                             responseImagePath = s.genericResponseImagePath;
                             break;
+                        case ApiProvider.OneMinAI:
+                            apiKey = s.oneMinAiApiKey?.Trim();
+                            model = s.oneMinAiModel?.Trim();
+                            break;
                     }
 
                     // Resolve art style prompts
@@ -132,6 +136,7 @@ namespace Avatar
                     ApiProvider.StabilityAI => "StabilityAI",
                     ApiProvider.Pollinations => "Pollinations.ai",
                     ApiProvider.Generic => "Generic API",
+                    ApiProvider.OneMinAI => "1min.ai",
                     _ => "unknown"
                 };
                 LongEventHandler.ExecuteWhenFinished(() =>
@@ -170,7 +175,7 @@ namespace Avatar
                     // Read the pixel-art PNG into memory (skip if file doesn't exist or provider is text-only)
                     byte[] imageBytes = null;
                     bool hasImageFile = File.Exists(capturedImagePath);
-                    if (hasImageFile && capturedProvider != ApiProvider.Pixazo && capturedProvider != ApiProvider.Pollinations)
+                    if (hasImageFile && capturedProvider != ApiProvider.Pixazo && capturedProvider != ApiProvider.Pollinations && capturedProvider != ApiProvider.OneMinAI)
                     {
                         imageBytes = File.ReadAllBytes(capturedImagePath);
                     }
@@ -232,6 +237,14 @@ namespace Avatar
                             capturedPrompts, capturedPrefix, capturedSuffix,
                             capturedNegative, capturedPrepend,
                             capturedModel,
+                            capturedOutputPath, out error);
+                    }
+                    else if (capturedProvider == ApiProvider.OneMinAI)
+                    {
+                        success = CallOneMinAI(
+                            capturedApiKey, capturedModel,
+                            capturedPrompts, capturedPrefix, capturedSuffix,
+                            capturedNegative,
                             capturedOutputPath, out error);
                     }
                     else
@@ -1223,6 +1236,224 @@ namespace Avatar
         }
 
         // =========================================================================
+        // 1min.ai Image Generation API (credit-based unified AI platform)
+        //
+        // Text-to-image via POST https://api.1min.ai/api/features
+        // Body: { type:"IMAGE_GENERATOR", model:"<id>", promptObject:{...} }
+        // Auth: API-KEY header. Response: aiRecord.status == "SUCCESS" and the
+        // image at aiRecord.temporaryUrl (presigned S3 URL, GET returns bytes).
+        //
+        // All request/response shapes below were VERIFIED against the live API
+        // (2026-12-12); the public docs are stale (flux-schnell, qwen-image-3,
+        // grok-2-image etc. return UNSUPPORTED_MODEL). Verified models:
+        //   qwen-image-2.1-turbo          ~30k credits (cheapest; requires
+        //                                 integer width/height, total 262144–
+        //                                 4194304 px; rejects negative_prompt)
+        //   black-forest-labs/flux-2-klein-4b  ~48k credits (prompt-only)
+        //   meta/muse-image               ~30k credits (prompt-only; returns
+        //                                 WEBP, which Unity cannot load)
+        // =========================================================================
+        private static bool CallOneMinAI(
+            string apiKey, string model,
+            string prompts, string prefix, string suffix,
+            string negativePrompt,
+            string outputPath, out string error)
+        {
+            error = null;
+
+            // Build the positive prompt (same convention as the other text-only
+            // adapters). The 1min.ai API has no negative_prompt field (rejected
+            // with VALIDATION_FAILED), so the negative is embedded here — the
+            // single occurrence of the negative text in the payload.
+            string positive = (prompts + " " + suffix).Trim();
+            if (!string.IsNullOrEmpty(prefix))
+                positive = (prefix + " " + positive).Trim();
+            while (positive.Contains("  ")) positive = positive.Replace("  ", " ");
+            string fullPrompt = positive;
+            if (!string.IsNullOrEmpty(negativePrompt))
+                fullPrompt += ".\n\nAVOID: " + negativePrompt;
+
+            string usedModel = string.IsNullOrEmpty(model) ? "qwen-image-2.1-turbo" : model;
+
+            // Qwen Image models require integer width/height (262144–4194304
+            // total pixels). 480x576 is the mod's native portrait size and the
+            // cheapest VERIFIED combination (~30k credits). Other verified
+            // models accept a bare prompt; custom models surface the server's
+            // own MISSING_REQUIRED_FIELDS message if they need more fields.
+            string promptObjectJson = "\"prompt\":\"" + JsonEscapeValue(fullPrompt) + "\"";
+            if (usedModel.StartsWith("qwen-image", StringComparison.OrdinalIgnoreCase))
+                promptObjectJson += ",\"width\":480,\"height\":576";
+
+            string requestJson = "{" +
+                "\"type\":\"IMAGE_GENERATOR\"," +
+                "\"model\":\"" + JsonEscapeValue(usedModel) + "\"," +
+                "\"promptObject\":{" + promptObjectJson + "}" +
+                "}";
+
+            byte[] bodyBytes = Encoding.UTF8.GetBytes(requestJson);
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://api.1min.ai/api/features");
+            req.Method = "POST";
+            req.ContentType = "application/json";
+            req.Headers["API-KEY"] = apiKey;
+            // Cloudflare in front of api.1min.ai rejects empty/non-browser UA
+            // signatures with 403 (error 1010) — verified live. Always send one.
+            req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
+            req.Timeout = 180000;
+            req.ContentLength = bodyBytes.Length;
+            try
+            {
+                using (Stream reqStream = req.GetRequestStream())
+                    reqStream.Write(bodyBytes, 0, bodyBytes.Length);
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    string responseJson;
+                    using (StreamReader reader = new StreamReader(resp.GetResponseStream()))
+                        responseJson = reader.ReadToEnd();
+
+                    // NOTE: do NOT check "aiRecord.status" here. The response
+                    // nests teamUser.status ("ACTIVE") before aiRecord.status
+                    // ("SUCCESS"), and the hand-rolled JSON extractor returns
+                    // the FIRST matching key — so ExtractJsonField(responseJson,
+                    // "aiRecord.status") yields "ACTIVE" and would reject every
+                    // successful generation (caught by running the mod's parser
+                    // against a real live response). Presence of temporaryUrl in
+                    // a 200 response is the success signal; real failures come
+                    // back as HTTP 400/401/429 and are handled in the catch below.
+                    string imageUrl = ExtractJsonField(responseJson, "aiRecord.temporaryUrl");
+                    if (string.IsNullOrEmpty(imageUrl))
+                    {
+                        error = "1min.ai: no image URL (temporaryUrl) in response.";
+                        Log.Warning("Avatar API (1min.ai): " + error + " Response: " +
+                            (responseJson.Length > 400 ? responseJson.Substring(0, 400) + "..." : responseJson));
+                        return false;
+                    }
+                    // ExtractJsonField returns the raw JSON token contents without
+                    // unescaping. If the API escapes forward slashes in the presigned
+                    // URL ("https:\/\/..."), WebRequest.Create would throw an
+                    // UriFormatException (not a WebException — it would escape the
+                    // catch below) AFTER credits were already spent. Unescape the
+                    // URL-relevant JSON escape here.
+                    imageUrl = imageUrl.Replace("\\/", "/");
+
+                    // Download the image bytes from the presigned S3 URL.
+                    HttpWebRequest dl = (HttpWebRequest)WebRequest.Create(imageUrl);
+                    dl.Method = "GET";
+                    dl.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
+                    dl.Timeout = 60000;
+                    byte[] imageBytes;
+                    using (HttpWebResponse dlResp = (HttpWebResponse)dl.GetResponse())
+                    using (Stream dlStream = dlResp.GetResponseStream())
+                    using (var ms = new System.IO.MemoryStream())
+                    {
+                        dlStream.CopyTo(ms);
+                        imageBytes = ms.ToArray();
+                    }
+
+                    // Guard: Unity only loads PNG/JPEG. Some 1min.ai models
+                    // (e.g. meta/muse-image) return WEBP, which would silently
+                    // break the portrait — fail loudly instead, keeping the
+                    // existing pixel-art PNG intact.
+                    if (imageBytes != null && imageBytes.Length >= 12 &&
+                        imageBytes[0] == 0x89 && imageBytes[1] == 0x50 && imageBytes[2] == 0x4E && imageBytes[3] == 0x47)
+                    {
+                        // PNG
+                    }
+                    else if (imageBytes != null && imageBytes.Length >= 2 &&
+                        imageBytes[0] == 0xFF && imageBytes[1] == 0xD8)
+                    {
+                        // JPEG
+                    }
+                    else
+                    {
+                        error = "1min.ai: model '" + usedModel + "' returned an image format the game " +
+                            "cannot load (e.g. WEBP). Pick a PNG model such as 'qwen-image-2.1-turbo'.";
+                        Log.Warning("Avatar API (1min.ai): " + error + " First bytes: " +
+                            (imageBytes != null && imageBytes.Length >= 4
+                                ? imageBytes[0].ToString("X2") + " " + imageBytes[1].ToString("X2") + " " +
+                                  imageBytes[2].ToString("X2") + " " + imageBytes[3].ToString("X2")
+                                : "(empty)"));
+                        return false;
+                    }
+
+                    File.WriteAllBytes(outputPath, imageBytes);
+                    return true;
+                }
+            }
+            catch (WebException we)
+            {
+                error = "1min.ai: ";
+                try
+                {
+                    if (we.Response != null)
+                    {
+                        using (StreamReader sr = new StreamReader(we.Response.GetResponseStream()))
+                        {
+                            string body = sr.ReadToEnd();
+                            // The API returns {"errorCode":"...","message":"..."}.
+                            // Surface the server's own message (UNSUPPORTED_MODEL,
+                            // MISSING_REQUIRED_FIELDS, FEATURE_RUN_COOLDOWN...) so
+                            // the user can act on it directly.
+                            string serverMessage = ExtractJsonField(body, "message");
+                            string errorCode = ExtractJsonField(body, "errorCode");
+                            if (!string.IsNullOrEmpty(errorCode) && errorCode == "FEATURE_RUN_COOLDOWN")
+                                error += "too many failed requests — cooldown active, retry in ~15 minutes.";
+                            else if (!string.IsNullOrEmpty(serverMessage))
+                                error += serverMessage;
+                            else
+                                error += body;
+                            if (error.Length > 500) error = error.Substring(0, 500) + "...";
+                        }
+                    }
+                    else error += we.Message;
+                }
+                catch { error += we.Message; }
+                Log.Warning("Avatar API (1min.ai): " + error);
+                return false;
+            }
+        }
+
+        // =========================================================================
+        // 1min.ai Test Connection
+        // Validates the API key WITHOUT consuming credits: the OpenAI-compatible
+        // models endpoint answers 200 with a valid key and 401/403 otherwise
+        // (verified live). Deliberately does not call /api/features — probing
+        // with a bogus model counts as a failed request and can trigger the
+        // FEATURE_RUN_COOLDOWN (429) lockout.
+        // =========================================================================
+        private static bool TestOneMinAiConnection(string apiKey, string model, out string message)
+        {
+            message = "";
+            if (string.IsNullOrEmpty(apiKey)) { message = "API key is empty."; return false; }
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://api.1min.ai/openai/v1/models");
+                req.Method = "GET";
+                req.Headers["Authorization"] = "Bearer " + apiKey;
+                req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
+                req.Timeout = 15000;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    if (resp.StatusCode == HttpStatusCode.OK)
+                    {
+                        message = "1min.ai API key is valid (model: " +
+                            (string.IsNullOrEmpty(model) ? "qwen-image-2.1-turbo" : model) + ").";
+                        return true;
+                    }
+                    message = "1min.ai returned HTTP " + (int)resp.StatusCode + ".";
+                    return false;
+                }
+            }
+            catch (WebException we)
+            {
+                if (we.Response is HttpWebResponse hwr && (hwr.StatusCode == HttpStatusCode.Unauthorized || hwr.StatusCode == HttpStatusCode.Forbidden))
+                    message = "Invalid API key.";
+                else
+                    message = "1min.ai unreachable: " + we.Message;
+                return false;
+            }
+        }
+
+        // =========================================================================
         // Helpers
         // =========================================================================
 
@@ -1422,6 +1653,9 @@ namespace Avatar
                             break;
                         case ApiProvider.Pollinations:
                             success = TestPollinationsConnection(apiKey, model, out message);
+                            break;
+                        case ApiProvider.OneMinAI:
+                            success = TestOneMinAiConnection(apiKey, model, out message);
                             break;
                         case ApiProvider.StabilityAI:
                             success = TestStabilityConnection(apiKey, endpoint, out message);

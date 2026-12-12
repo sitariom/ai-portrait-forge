@@ -290,6 +290,8 @@ namespace Avatar
                 settings.apiProvider = ApiProvider.StabilityAI;
             if (listingStandard.ButtonText((settings.apiProvider == ApiProvider.OpenRouter ? "> " : "   ") + "OpenRouter (paid, multi-model)"))
                 settings.apiProvider = ApiProvider.OpenRouter;
+            if (listingStandard.ButtonText((settings.apiProvider == ApiProvider.OneMinAI ? "> " : "   ") + "1min.ai (credit-based, ~$0.02/image, Qwen/Flux/Muse)"))
+                settings.apiProvider = ApiProvider.OneMinAI;
             if (listingStandard.ButtonText((settings.apiProvider == ApiProvider.Generic ? "> " : "   ") + "Generic / Custom API"))
                 settings.apiProvider = ApiProvider.Generic;
             listingStandard.GapLine();
@@ -347,6 +349,22 @@ namespace Avatar
                     listingStandard.Label((TaggedString)"Generic Model:", -1);
                     settings.genericModel = listingStandard.TextEntry(settings.genericModel);
                     if (listingStandard.ButtonText("Test Connection")) TestProviderConnection(settings.apiProvider, settings.genericApiKey, settings.genericEndpoint, settings.genericModel);
+                    break;
+                case ApiProvider.OneMinAI:
+                    listingStandard.Label((TaggedString)"1min.ai API Key:", -1);
+                    settings.oneMinAiApiKey = listingStandard.TextEntry(settings.oneMinAiApiKey);
+                    listingStandard.Label((TaggedString)"Model (quick select — verified 2026-12):", -1);
+                    if (listingStandard.ButtonText((settings.oneMinAiModel == "qwen-image-2.1-turbo" ? "> " : "   ") + "Qwen Image 2.1 Turbo (cheapest, ~30k credits, default)"))
+                        settings.oneMinAiModel = "qwen-image-2.1-turbo";
+                    if (listingStandard.ButtonText((settings.oneMinAiModel == "black-forest-labs/flux-2-klein-4b" ? "> " : "   ") + "FLUX 2 Klein 4B (~48k credits)"))
+                        settings.oneMinAiModel = "black-forest-labs/flux-2-klein-4b";
+                    if (listingStandard.ButtonText((settings.oneMinAiModel == "meta/muse-image" ? "> " : "   ") + "Muse Image (~30k credits, returns WEBP — will fail PNG check)"))
+                        settings.oneMinAiModel = "meta/muse-image";
+                    listingStandard.Label((TaggedString)"Model ID (custom overrides quick select):", -1);
+                    settings.oneMinAiModel = listingStandard.TextEntry(settings.oneMinAiModel);
+                    if (string.IsNullOrWhiteSpace(settings.oneMinAiModel))
+                        settings.oneMinAiModel = "qwen-image-2.1-turbo";
+                    if (listingStandard.ButtonText("Test Connection")) TestProviderConnection(settings.apiProvider, settings.oneMinAiApiKey, "", settings.oneMinAiModel);
                     break;
             }
             // Show test result if set
@@ -551,6 +569,7 @@ namespace Avatar
                 case ApiProvider.OpenRouter:  return "OpenRouter";
                 case ApiProvider.Pollinations: return "Pollinations.ai";
                 case ApiProvider.Generic:     return "Generic API";
+                case ApiProvider.OneMinAI:    return "1min.ai";
                 default:                      return "Unknown";
             }
         }
@@ -959,6 +978,15 @@ namespace Avatar
         public string genericRequestTemplate = "";
         public string genericResponseImagePath = "";
 
+        // 1min.ai (credit-based unified AI API)
+        // Default model is the cheapest VERIFIED by live measurement
+        // (2026-12-12): qwen-image-2.1-turbo at 480x576 costs 30,000 credits
+        // (~$0.02/image at $0.67/M credits). Other verified models:
+        // black-forest-labs/flux-2-klein-4b (48k credits), meta/muse-image
+        // (30k, returns WEBP — rejected by the adapter's PNG guard).
+        public string oneMinAiApiKey = "";
+        public string oneMinAiModel = "qwen-image-2.1-turbo";
+
         // Art style
         public ArtStyle artStyle = ArtStyle.None;
         public string customStylePrompt = "";
@@ -1030,6 +1058,8 @@ namespace Avatar
             Scribe_Values.Look(ref genericModel, "genericModel");
             Scribe_Values.Look(ref genericRequestTemplate, "genericRequestTemplate");
             Scribe_Values.Look(ref genericResponseImagePath, "genericResponseImagePath");
+            Scribe_Values.Look(ref oneMinAiApiKey, "oneMinAiApiKey");
+            Scribe_Values.Look(ref oneMinAiModel, "oneMinAiModel", "qwen-image-2.1-turbo");
             Scribe_Values.Look(ref artStyle, "artStyle", ArtStyle.None);
             Scribe_Values.Look(ref customStylePrompt, "customStylePrompt");
             Scribe_Values.Look(ref apiNegativePrompt, "apiNegativePrompt");
@@ -1088,7 +1118,11 @@ namespace Avatar
         Pixazo,
         NagaAc,
         Pollinations,
-        Generic
+        Generic,
+        // NOTE: appended at the END — Scribe persists this enum as an int, so
+        // inserting a member in the middle would silently change the saved
+        // provider of existing users. New providers always go last.
+        OneMinAI
     }
 
     public enum ArtStyle

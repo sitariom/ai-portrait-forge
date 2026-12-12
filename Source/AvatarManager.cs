@@ -2269,9 +2269,13 @@ namespace Avatar
                 return;
             }
             
+            // (wave-0 task 2.2 / review finding) The negative prompt is passed
+            // separately via the negativePrompt parameter of the call below.
+            // Embedding it here as well duplicated the AVOID block for text-only
+            // providers whose adapters embed the negative internally (Naga.ac,
+            // Pollinations, 1min.ai) and double-instructed providers with a
+            // dedicated negative field (Gemini, OpenRouter, Pixazo).
             string combinedPrompt = curPrompts;
-            if (!string.IsNullOrEmpty(curNegative))
-                combinedPrompt += "\n\nAVOID: " + curNegative;
             
             string imagePath = manager.SaveToStaticPortrait();
             string outputPath = imagePath;

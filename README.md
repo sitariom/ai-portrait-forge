@@ -14,15 +14,19 @@ Generate stunning AI portraits for your colonists, animals, mechanoids, and crea
 - **Automatic background removal** — every portrait gets a transparent background
 - **Prompt editor** — tweak positive AND negative prompts before generating
 
-### ☁️ 6 Cloud API Providers
+### ☁️ 8 Cloud API Providers
 | Provider | Tier | Best For |
 |----------|------|----------|
+| **1min.ai** | Credit-based (~$0.02/image) | Cheapest verified default (Qwen Image 2.1 Turbo), model picker |
 | **Google Gemini** | Free tier | Recommended default |
 | **Naga.ac** | Free tier | Flux/SDXL/DALL-E |
 | **Pixazo** | Free tier | SDXL |
 | **StabilityAI** | Paid | Professional img2img |
 | **OpenRouter** | Paid | Multi-model access |
+| **Pollinations.ai** | Free tier | Natural-language prompts, no key needed |
 | **Generic / Custom** | Configurable | Any REST API |
+
+**1min.ai notes**: pick your model in Mod Options — `qwen-image-2.1-turbo` (default, cheapest verified at ~30k credits/image), `black-forest-labs/flux-2-klein-4b` (~48k credits) or any custom model ID. Test Connection validates your key without spending credits. Get an API key at [1min.ai](https://app.1min.ai/) (Profile → API).
 
 ### 🎨 40 Art Styles
 

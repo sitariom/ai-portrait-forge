@@ -41,8 +41,11 @@ namespace Avatar
             AIGenPromptDef curated = DefDatabase<AIGenPromptDef>.GetNamedSilentFail(xenotype.defName);
             if (curated != null)
             {
-                // Use Pollinations-optimized prompt when available and provider matches
-                if (provider == ApiProvider.Pollinations && !curated.pollinationsPrompt.NullOrEmpty())
+                // Natural-language prompts when available and provider prefers
+                // them. Pollinations always; OneMinAI (Qwen text-to-image) also
+                // reads natural language better than SD token soup.
+                if ((provider == ApiProvider.Pollinations || provider == ApiProvider.OneMinAI)
+                    && !curated.pollinationsPrompt.NullOrEmpty())
                     return curated.pollinationsPrompt;
                 if (!curated.prompt.NullOrEmpty())
                     return curated.prompt;

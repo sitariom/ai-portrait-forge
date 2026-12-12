@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **8th provider: 1min.ai** — credit-based unified AI API (`POST https://api.1min.ai/api/features`)
+  - Model picker in Mod Options: `qwen-image-2.1-turbo` (default — cheapest verified at ~30,000 credits ≈ $0.02/image, generates 480×576 native portrait size), `black-forest-labs/flux-2-klein-4b` (~48k credits), `meta/muse-image` (~30k, returns WEBP — rejected by the PNG guard), plus free-form custom model IDs
+  - Test Connection validates the key against `/openai/v1/models` without spending credits
+  - Image format guard: only PNG/JPEG bytes are saved (Unity cannot load WEBP); failures keep the existing pixel-art portrait intact
+  - Server-side error messages (UNSUPPORTED_MODEL, MISSING_REQUIRED_FIELDS, FEATURE_RUN_COOLDOWN) surfaced verbatim for actionable feedback
+  - Xenotype prompts use the natural-language (`pollinationsPrompt`) entries for 1min.ai
+  - All request shapes, supported models and credit costs verified against the live API (2026-12-12); the official docs list several models the API no longer supports
+
+### Fixed
+
+- **Duplicated negative prompt in the manual generation flow** (Prompts window): the negative text was embedded in the positive prompt AND passed as the dedicated negative field, double-instructing every provider (pre-existing bug affecting Naga.ac/Pollinations/1min.ai text-only adapters most visibly). The negative now travels only via the negative field; adapters that need it inline embed it exactly once. (Implements wave-0-stabilization design D4; provider scan evidence from adversarial review.)
+
 ## [1.0.3] - 2026-07-20
 
 ### Added
