@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-12
+
 ### Added
 
 - **8th provider: 1min.ai** — credit-based unified AI API (`POST https://api.1min.ai/api/features`)
