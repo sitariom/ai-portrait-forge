@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-14
+
 ### Added
 
 - **9th provider: Mistral AI (La Plateforme)** — image generation through Mistral's built-in `image_generation` tool on `POST /v1/chat/completions` (the same API that powers Mistral Vibe's image generation)
