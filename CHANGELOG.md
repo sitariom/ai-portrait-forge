@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **9th provider: Mistral AI (La Plateforme)** — image generation through Mistral's built-in `image_generation` tool on `POST /v1/chat/completions` (the same API that powers Mistral Vibe's image generation)
+  - Orchestrator model picker in Mod Options: `ministral-3b-latest` (default — cheapest model in the catalog verified to reliably call the tool), `ministral-8b-latest`, `mistral-small-latest`, `mistral-medium-latest`, `mistral-large-latest`, plus free-form custom model IDs
+  - Default = lowest cost possible: the image cost is fixed per generation (tool backend: Black Forest Labs Flux), so the cheapest chat model minimizes total cost
+  - System message forces the tool call (models never answer text-only); the negative prompt is embedded once via "AVOID:" (the tool takes a single prompt)
+  - Test Connection validates the key against `GET /v1/models` without spending an image generation
+  - Image extracted from the tool message's presigned URL; PNG/JPEG magic-byte guard keeps the pixel-art portrait intact on any unsupported format
+  - Both server error shapes surfaced verbatim (`message` and gateway `detail`, e.g. "Invalid model: …"), with an actionable hint when a model fails to call the tool
+  - All request shapes, response structure, models and error paths verified against the live API (2026-12-14); the classic `/v1/agents` flow returns 403 for La Plateforme orgs without the Agents API, hence chat completions
+  - Xenotype prompts use the natural-language (`pollinationsPrompt`) entries for Mistral
+
 ## [1.1.0] - 2026-12-12
 
 ### Added

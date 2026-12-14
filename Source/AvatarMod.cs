@@ -292,6 +292,8 @@ namespace Avatar
                 settings.apiProvider = ApiProvider.OpenRouter;
             if (listingStandard.ButtonText((settings.apiProvider == ApiProvider.OneMinAI ? "> " : "   ") + "1min.ai (credit-based, ~$0.02/image, Qwen/Flux/Muse)"))
                 settings.apiProvider = ApiProvider.OneMinAI;
+            if (listingStandard.ButtonText((settings.apiProvider == ApiProvider.Mistral ? "> " : "   ") + "Mistral AI (La Plateforme, image tool, Flux backend)"))
+                settings.apiProvider = ApiProvider.Mistral;
             if (listingStandard.ButtonText((settings.apiProvider == ApiProvider.Generic ? "> " : "   ") + "Generic / Custom API"))
                 settings.apiProvider = ApiProvider.Generic;
             listingStandard.GapLine();
@@ -365,6 +367,26 @@ namespace Avatar
                     if (string.IsNullOrWhiteSpace(settings.oneMinAiModel))
                         settings.oneMinAiModel = "qwen-image-2.1-turbo";
                     if (listingStandard.ButtonText("Test Connection")) TestProviderConnection(settings.apiProvider, settings.oneMinAiApiKey, "", settings.oneMinAiModel);
+                    break;
+                case ApiProvider.Mistral:
+                    listingStandard.Label((TaggedString)"Mistral API Key (console.mistral.ai/api-keys):", -1);
+                    settings.mistralApiKey = listingStandard.TextEntry(settings.mistralApiKey);
+                    listingStandard.Label((TaggedString)"Model (quick select — verified 2026-12):", -1);
+                    if (listingStandard.ButtonText((settings.mistralModel == "ministral-3b-latest" ? "> " : "   ") + "Ministral 3B (cheapest, default)"))
+                        settings.mistralModel = "ministral-3b-latest";
+                    if (listingStandard.ButtonText((settings.mistralModel == "ministral-8b-latest" ? "> " : "   ") + "Ministral 8B (cheap, stronger prompt writing)"))
+                        settings.mistralModel = "ministral-8b-latest";
+                    if (listingStandard.ButtonText((settings.mistralModel == "mistral-small-latest" ? "> " : "   ") + "Mistral Small (cheap, most reliable tool calls)"))
+                        settings.mistralModel = "mistral-small-latest";
+                    if (listingStandard.ButtonText((settings.mistralModel == "mistral-medium-latest" ? "> " : "   ") + "Mistral Medium (higher quality prompt writing)"))
+                        settings.mistralModel = "mistral-medium-latest";
+                    if (listingStandard.ButtonText((settings.mistralModel == "mistral-large-latest" ? "> " : "   ") + "Mistral Large (most expensive)"))
+                        settings.mistralModel = "mistral-large-latest";
+                    listingStandard.Label((TaggedString)"Model ID (custom overrides quick select):", -1);
+                    settings.mistralModel = listingStandard.TextEntry(settings.mistralModel);
+                    if (string.IsNullOrWhiteSpace(settings.mistralModel))
+                        settings.mistralModel = "ministral-3b-latest";
+                    if (listingStandard.ButtonText("Test Connection")) TestProviderConnection(settings.apiProvider, settings.mistralApiKey, "", settings.mistralModel);
                     break;
             }
             // Show test result if set
@@ -570,6 +592,7 @@ namespace Avatar
                 case ApiProvider.Pollinations: return "Pollinations.ai";
                 case ApiProvider.Generic:     return "Generic API";
                 case ApiProvider.OneMinAI:    return "1min.ai";
+                case ApiProvider.Mistral:     return "Mistral AI";
                 default:                      return "Unknown";
             }
         }
@@ -987,6 +1010,18 @@ namespace Avatar
         public string oneMinAiApiKey = "";
         public string oneMinAiModel = "qwen-image-2.1-turbo";
 
+        // Mistral AI (La Plateforme) — image generation via the built-in
+        // image_generation tool on /v1/chat/completions (verified live
+        // 2026-12-14: backend is Black Forest Labs Flux, returns a presigned
+        // JPEG URL in the tool message). The selectable model is the LLM that
+        // orchestrates the tool call; the image cost is fixed per generation,
+        // so the cheapest verified chat model minimizes total cost.
+        // ministral-3b-latest = cheapest model in the catalog that reliably
+        // calls the tool (verified live). The classic /v1/agents endpoint
+        // returns 403 for La Plateforme orgs without the Agents API.
+        public string mistralApiKey = "";
+        public string mistralModel = "ministral-3b-latest";
+
         // Art style
         public ArtStyle artStyle = ArtStyle.None;
         public string customStylePrompt = "";
@@ -1060,6 +1095,8 @@ namespace Avatar
             Scribe_Values.Look(ref genericResponseImagePath, "genericResponseImagePath");
             Scribe_Values.Look(ref oneMinAiApiKey, "oneMinAiApiKey");
             Scribe_Values.Look(ref oneMinAiModel, "oneMinAiModel", "qwen-image-2.1-turbo");
+            Scribe_Values.Look(ref mistralApiKey, "mistralApiKey");
+            Scribe_Values.Look(ref mistralModel, "mistralModel", "ministral-3b-latest");
             Scribe_Values.Look(ref artStyle, "artStyle", ArtStyle.None);
             Scribe_Values.Look(ref customStylePrompt, "customStylePrompt");
             Scribe_Values.Look(ref apiNegativePrompt, "apiNegativePrompt");
@@ -1122,7 +1159,8 @@ namespace Avatar
         // NOTE: appended at the END — Scribe persists this enum as an int, so
         // inserting a member in the middle would silently change the saved
         // provider of existing users. New providers always go last.
-        OneMinAI
+        OneMinAI,
+        Mistral
     }
 
     public enum ArtStyle

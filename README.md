@@ -14,9 +14,10 @@ Generate stunning AI portraits for your colonists, animals, mechanoids, and crea
 - **Automatic background removal** — every portrait gets a transparent background
 - **Prompt editor** — tweak positive AND negative prompts before generating
 
-### ☁️ 8 Cloud API Providers
+### ☁️ 9 Cloud API Providers
 | Provider | Tier | Best For |
 |----------|------|----------|
+| **Mistral AI** | La Plateforme (image tool, ~$0.02/image) | Cheapest verified default (Ministral 3B orchestrator, Flux backend), model picker |
 | **1min.ai** | Credit-based (~$0.02/image) | Cheapest verified default (Qwen Image 2.1 Turbo), model picker |
 | **Google Gemini** | Free tier | Recommended default |
 | **Naga.ac** | Free tier | Flux/SDXL/DALL-E |
@@ -25,6 +26,8 @@ Generate stunning AI portraits for your colonists, animals, mechanoids, and crea
 | **OpenRouter** | Paid | Multi-model access |
 | **Pollinations.ai** | Free tier | Natural-language prompts, no key needed |
 | **Generic / Custom** | Configurable | Any REST API |
+
+**Mistral AI notes**: image generation runs through Mistral's built-in `image_generation` tool on `/v1/chat/completions` (the same API that powers Mistral Vibe) — the selected chat model orchestrates the call and the image comes from the tool's Flux (Black Forest Labs) backend. Pick the orchestrator in Mod Options: `ministral-3b-latest` (default — cheapest model in the catalog that reliably calls the tool), `ministral-8b-latest`, `mistral-small-latest`, `mistral-medium-latest`, `mistral-large-latest`, or any custom model ID. The image cost is fixed per generation, so the cheapest orchestrator minimizes total cost. Test Connection validates your key against the free models endpoint. Get an API key at [console.mistral.ai](https://console.mistral.ai/api-keys/).
 
 **1min.ai notes**: pick your model in Mod Options — `qwen-image-2.1-turbo` (default, cheapest verified at ~30k credits/image), `black-forest-labs/flux-2-klein-4b` (~48k credits) or any custom model ID. Test Connection validates your key without spending credits. Get an API key at [1min.ai](https://app.1min.ai/) (Profile → API).
 

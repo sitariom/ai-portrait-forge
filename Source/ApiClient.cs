@@ -100,6 +100,10 @@ namespace Avatar
                             apiKey = s.oneMinAiApiKey?.Trim();
                             model = s.oneMinAiModel?.Trim();
                             break;
+                        case ApiProvider.Mistral:
+                            apiKey = s.mistralApiKey?.Trim();
+                            model = s.mistralModel?.Trim();
+                            break;
                     }
 
                     // Resolve art style prompts
@@ -137,6 +141,7 @@ namespace Avatar
                     ApiProvider.Pollinations => "Pollinations.ai",
                     ApiProvider.Generic => "Generic API",
                     ApiProvider.OneMinAI => "1min.ai",
+                    ApiProvider.Mistral => "Mistral AI",
                     _ => "unknown"
                 };
                 LongEventHandler.ExecuteWhenFinished(() =>
@@ -175,7 +180,7 @@ namespace Avatar
                     // Read the pixel-art PNG into memory (skip if file doesn't exist or provider is text-only)
                     byte[] imageBytes = null;
                     bool hasImageFile = File.Exists(capturedImagePath);
-                    if (hasImageFile && capturedProvider != ApiProvider.Pixazo && capturedProvider != ApiProvider.Pollinations && capturedProvider != ApiProvider.OneMinAI)
+                    if (hasImageFile && capturedProvider != ApiProvider.Pixazo && capturedProvider != ApiProvider.Pollinations && capturedProvider != ApiProvider.OneMinAI && capturedProvider != ApiProvider.Mistral)
                     {
                         imageBytes = File.ReadAllBytes(capturedImagePath);
                     }
@@ -242,6 +247,14 @@ namespace Avatar
                     else if (capturedProvider == ApiProvider.OneMinAI)
                     {
                         success = CallOneMinAI(
+                            capturedApiKey, capturedModel,
+                            capturedPrompts, capturedPrefix, capturedSuffix,
+                            capturedNegative,
+                            capturedOutputPath, out error);
+                    }
+                    else if (capturedProvider == ApiProvider.Mistral)
+                    {
+                        success = CallMistral(
                             capturedApiKey, capturedModel,
                             capturedPrompts, capturedPrefix, capturedSuffix,
                             capturedNegative,
@@ -1454,6 +1467,235 @@ namespace Avatar
         }
 
         // =========================================================================
+        // Mistral (La Plateforme) — image generation
+        // POST https://api.mistral.ai/v1/chat/completions with the built-in
+        // image_generation tool (verified live 2026-12-14). The selected chat
+        // model orchestrates the tool call; the image backend (Black Forest
+        // Labs Flux) is fixed by the tool — the model picker selects the
+        // orchestration LLM, and the cheapest one minimizes total cost. The
+        // response is a chat.multi_completion whose tool message content is
+        // a JSON string {"url": "<presigned Azure Blob .jpg>"}. The classic
+        // /v1/agents flow returns 403 for La Plateforme orgs without the
+        // Agents API, so the adapter uses chat completions directly.
+        // =========================================================================
+        private static bool CallMistral(
+            string apiKey, string model,
+            string prompts, string prefix, string suffix,
+            string negativePrompt,
+            string outputPath, out string error)
+        {
+            error = null;
+
+            // Build the positive prompt (same convention as the other
+            // text-only adapters). The image_generation tool takes a single
+            // prompt, so the negative is embedded here — the single
+            // occurrence of the negative text in the payload.
+            string positive = (prompts + " " + suffix).Trim();
+            if (!string.IsNullOrEmpty(prefix))
+                positive = (prefix + " " + positive).Trim();
+            while (positive.Contains("  ")) positive = positive.Replace("  ", " ");
+            string fullPrompt = positive;
+            if (!string.IsNullOrEmpty(negativePrompt))
+                fullPrompt += ".\n\nAVOID: " + negativePrompt;
+
+            string usedModel = string.IsNullOrEmpty(model) ? "ministral-3b-latest" : model;
+
+            // System message: force the tool call. Without it a model may
+            // answer in text only and spend tokens without producing an
+            // image; the explicit endpoint-style instruction prevents that
+            // (verified live on ministral-3b and mistral-small).
+            string systemMessage =
+                "You are an image generation endpoint for a game portrait mod. " +
+                "ALWAYS call the generate_image tool exactly once with the user's " +
+                "text as the prompt, preserving it verbatim. Never answer with " +
+                "text only. Do not add commentary.";
+
+            string requestJson = "{" +
+                "\"model\":\"" + JsonEscapeValue(usedModel) + "\"," +
+                "\"messages\":[" +
+                "{\"role\":\"system\",\"content\":\"" + JsonEscapeValue(systemMessage) + "\"}," +
+                "{\"role\":\"user\",\"content\":\"" + JsonEscapeValue(fullPrompt) + "\"}" +
+                "]," +
+                "\"tools\":[{\"type\":\"image_generation\"}]," +
+                "\"temperature\":0.3" +
+                "}";
+
+            byte[] bodyBytes = Encoding.UTF8.GetBytes(requestJson);
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://api.mistral.ai/v1/chat/completions");
+            req.Method = "POST";
+            req.ContentType = "application/json";
+            req.Headers["Authorization"] = "Bearer " + apiKey;
+            req.Timeout = 180000;
+            req.ContentLength = bodyBytes.Length;
+            try
+            {
+                using (Stream reqStream = req.GetRequestStream())
+                    reqStream.Write(bodyBytes, 0, bodyBytes.Length);
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    string responseJson;
+                    using (StreamReader reader = new StreamReader(resp.GetResponseStream()))
+                        responseJson = reader.ReadToEnd();
+
+                    // choices[0].messages is an array: assistant(tool_calls),
+                    // tool(content = JSON {"url": ...}), assistant(final text).
+                    // Walk the messages and find the tool result. ExtractJsonField
+                    // returns raw JSON token contents without unescaping, so the
+                    // nested content string needs its quote escapes undone before
+                    // the second extraction pass (same pattern as 1min.ai's \/
+                    // unescape — verified against a live response).
+                    string imageUrl = null;
+                    for (int i = 0; i < 8 && imageUrl == null; i++)
+                    {
+                        string messageFragment = ExtractJsonField(responseJson, "choices.0.messages." + i);
+                        if (messageFragment == null) break;
+                        if (!messageFragment.Contains("\"role\":\"tool\""))
+                            continue;
+                        string contentFragment = ExtractJsonField(messageFragment, "content");
+                        if (string.IsNullOrEmpty(contentFragment)) continue;
+                        string unescaped = contentFragment.Replace("\\\"", "\"");
+                        string url = ExtractJsonField(unescaped, "url");
+                        // Guard (review N1): a tool message with "content":null
+                        // extracts the literal "null"/"{}" — skip it instead of
+                        // letting WebRequest.Create throw a confusing
+                        // UriFormatException later.
+                        if (string.IsNullOrEmpty(url) || url == "null" || url == "{}")
+                            continue;
+                        imageUrl = url.Replace("\\/", "/");
+                    }
+
+                    if (string.IsNullOrEmpty(imageUrl))
+                    {
+                        error = "Mistral: model '" + usedModel + "' did not return an image " +
+                            "(no tool result with a URL in the response — it may have answered " +
+                            "in text only). Try a verified model such as 'mistral-small-latest'.";
+                        Log.Warning("Avatar API (Mistral): " + error + " Response: " +
+                            (responseJson.Length > 400 ? responseJson.Substring(0, 400) + "..." : responseJson));
+                        return false;
+                    }
+
+                    // Download the image bytes from the presigned Azure Blob
+                    // URL. No auth headers — the signature is in the query
+                    // string (verified live: returns JPEG).
+                    HttpWebRequest dl = (HttpWebRequest)WebRequest.Create(imageUrl);
+                    dl.Method = "GET";
+                    dl.Timeout = 60000;
+                    byte[] imageBytes;
+                    using (HttpWebResponse dlResp = (HttpWebResponse)dl.GetResponse())
+                    using (Stream dlStream = dlResp.GetResponseStream())
+                    using (var ms = new System.IO.MemoryStream())
+                    {
+                        dlStream.CopyTo(ms);
+                        imageBytes = ms.ToArray();
+                    }
+
+                    // Guard: Unity only loads PNG/JPEG (same guard as the
+                    // 1min.ai adapter). Fail loudly on anything else,
+                    // keeping the existing pixel-art PNG intact.
+                    if (imageBytes != null && imageBytes.Length >= 12 &&
+                        imageBytes[0] == 0x89 && imageBytes[1] == 0x50 && imageBytes[2] == 0x4E && imageBytes[3] == 0x47)
+                    {
+                        // PNG
+                    }
+                    else if (imageBytes != null && imageBytes.Length >= 2 &&
+                        imageBytes[0] == 0xFF && imageBytes[1] == 0xD8)
+                    {
+                        // JPEG
+                    }
+                    else
+                    {
+                        error = "Mistral: returned an image format the game cannot load " +
+                            "(expected PNG/JPEG). The existing pixel-art portrait was kept.";
+                        Log.Warning("Avatar API (Mistral): " + error + " First bytes: " +
+                            (imageBytes != null && imageBytes.Length >= 4
+                                ? imageBytes[0].ToString("X2") + " " + imageBytes[1].ToString("X2") + " " +
+                                  imageBytes[2].ToString("X2") + " " + imageBytes[3].ToString("X2")
+                                : "(empty)"));
+                        return false;
+                    }
+
+                    File.WriteAllBytes(outputPath, imageBytes);
+                    return true;
+                }
+            }
+            catch (WebException we)
+            {
+                error = "Mistral: ";
+                try
+                {
+                    if (we.Response != null)
+                    {
+                        using (StreamReader sr = new StreamReader(we.Response.GetResponseStream()))
+                        {
+                            string body = sr.ReadToEnd();
+                            // Two error shapes exist (verified live): the
+                            // API's own {"object":"Error","message":"...",
+                            // "type":"...","code":...} (e.g. 400 "Invalid
+                            // model: ...") and the gateway's
+                            // {"detail":"Invalid API Key"} (401). Surface the
+                            // server's own message so the user can act on it.
+                            string serverMessage = ExtractJsonField(body, "message");
+                            if (string.IsNullOrEmpty(serverMessage))
+                                serverMessage = ExtractJsonField(body, "detail");
+                            if (!string.IsNullOrEmpty(serverMessage))
+                                error += serverMessage;
+                            else
+                                error += body;
+                            if (error.Length > 500) error = error.Substring(0, 500) + "...";
+                        }
+                    }
+                    else error += we.Message;
+                }
+                catch { error += we.Message; }
+                Log.Warning("Avatar API (Mistral): " + error);
+                return false;
+            }
+        }
+
+        // =========================================================================
+        // Mistral Test Connection
+        // Validates the API key WITHOUT generating an image: the models
+        // endpoint answers 200 with a valid key and 401 otherwise (verified
+        // live). Deliberately does not call chat completions with the
+        // image_generation tool — that would spend a real image generation.
+        // =========================================================================
+        private static bool TestMistralConnection(string apiKey, string model, out string message)
+        {
+            message = "";
+            // Trim before checking: a key pasted with trailing whitespace/newline
+            // is valid for generation (the snapshot trims it) — the test must
+            // not reject it (review M1).
+            apiKey = apiKey?.Trim();
+            if (string.IsNullOrEmpty(apiKey)) { message = "API key is empty."; return false; }
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://api.mistral.ai/v1/models");
+                req.Method = "GET";
+                req.Headers["Authorization"] = "Bearer " + apiKey;
+                req.Timeout = 15000;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    if (resp.StatusCode == HttpStatusCode.OK)
+                    {
+                        message = "Mistral API key is valid (model: " +
+                            (string.IsNullOrEmpty(model) ? "ministral-3b-latest" : model) + ").";
+                        return true;
+                    }
+                    message = "Mistral returned HTTP " + (int)resp.StatusCode + ".";
+                    return false;
+                }
+            }
+            catch (WebException we)
+            {
+                if (we.Response is HttpWebResponse hwr && (hwr.StatusCode == HttpStatusCode.Unauthorized || hwr.StatusCode == HttpStatusCode.Forbidden))
+                    message = "API key invalid or not authorized.";
+                else
+                    message = "Mistral unreachable: " + we.Message;
+                return false;
+            }
+        }
+
+        // =========================================================================
         // Helpers
         // =========================================================================
 
@@ -1656,6 +1898,9 @@ namespace Avatar
                             break;
                         case ApiProvider.OneMinAI:
                             success = TestOneMinAiConnection(apiKey, model, out message);
+                            break;
+                        case ApiProvider.Mistral:
+                            success = TestMistralConnection(apiKey, model, out message);
                             break;
                         case ApiProvider.StabilityAI:
                             success = TestStabilityConnection(apiKey, endpoint, out message);
