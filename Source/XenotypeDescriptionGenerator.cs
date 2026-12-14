@@ -43,8 +43,10 @@ namespace Avatar
             {
                 // Natural-language prompts when available and provider prefers
                 // them. Pollinations always; OneMinAI (Qwen text-to-image) also
-                // reads natural language better than SD token soup.
-                if ((provider == ApiProvider.Pollinations || provider == ApiProvider.OneMinAI)
+                // reads natural language better than SD token soup. Mistral's
+                // LLM orchestrator rewrites the prompt for its image tool, so
+                // natural phrases feed that rewrite better than token soup.
+                if ((provider == ApiProvider.Pollinations || provider == ApiProvider.OneMinAI || provider == ApiProvider.Mistral)
                     && !curated.pollinationsPrompt.NullOrEmpty())
                     return curated.pollinationsPrompt;
                 if (!curated.prompt.NullOrEmpty())
