@@ -7,6 +7,7 @@
         <li>1.6</li>
     </supportedVersions>
     <packageId>sitariom.aiPortraitForge</packageId>
+    <modVersion>1.2.0</modVersion>
     <modDependencies>
     <li>
         <packageId>brrainz.harmony</packageId>
