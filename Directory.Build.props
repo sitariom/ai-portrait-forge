@@ -1,9 +1,9 @@
 <Project>
   <!--
     Steam Workshop publishing convention (SteamWorkshopAgent).
-    Enables `publish-deployed <repo> <tag> <contentFolder> --backend steamcmd`
-    for updating Workshop item 3856436279 from a synced staging folder
-    (C:/Users/simoe/tools/workshop-staging/AIPortraitForge).
+    Enables the publish-deployed flow for updating Workshop item 3856436279
+    from a synced staging folder (C:/Users/simoe/tools/workshop-staging/AIPortraitForge)
+    using the steamcmd backend.
     These are custom MSBuild properties — inert to the mod build itself.
   -->
   <PropertyGroup>
