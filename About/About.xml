@@ -7,7 +7,7 @@
         <li>1.6</li>
     </supportedVersions>
     <packageId>sitariom.aiPortraitForge</packageId>
-    <modVersion>1.2.0</modVersion>
+    <modVersion>1.3.0</modVersion>
     <modDependencies>
     <li>
         <packageId>brrainz.harmony</packageId>
@@ -20,6 +20,6 @@
         <li>Ludeon.RimWorld</li>
         <li>brrainz.harmony</li>
     </loadAfter>
-    <description>AI-generated portraits for ANY pawn — humans, animals, mechs, creatures, and all modded races. Powered by cloud AI APIs: pick from 40 art styles, 9 providers (including Mistral AI's La Plateforme image tool with a model picker and cheapest-by-default Ministral 3B, plus 1min.ai with Qwen Image 2.1 Turbo), and 22 creature-specific prompt templates. Automatic background removal with transparent PNG output. No GPU or local model downloads needed — just an API key and right-click any pawn.
-Features: customizable positive &amp; negative prompts, per-category templates, API key manager, Test Connection, pixel-art fallback avatars, mod support for 50+ content packs. Inspired by Avatar - Personas (Meathax).</description>
+    <description>AI-generated portraits for ANY pawn — humans, animals, mechs, creatures, and all modded races. Powered by cloud AI APIs: pick from 40 art styles, 9 providers (including Mistral AI's La Plateforme image tool with a model picker and cheapest-by-default Ministral 3B, plus 1min.ai with Qwen Image 2.1 Turbo), and 45 creature prompt definitions across 18 pawn categories. Automatic background removal with transparent PNG output. No GPU or local model downloads needed — just an API key and right-click any pawn.
+Features: customizable positive &amp; negative prompts, per-category templates, optional text-LLM prompt review, API key manager, Test Connection, pixel-art fallback avatars, mod support for 50+ content packs. Inspired by Avatar - Personas (Meathax).</description>
 </ModMetaData>

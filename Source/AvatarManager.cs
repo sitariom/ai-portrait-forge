@@ -1119,13 +1119,33 @@ namespace Avatar
         {
             if (pawn == null) return 0L;
             int pawnId = pawn.thingIDNumber;
-            // Fast path: resolved earlier this session.
+
+            // D1 (wave-0 task 3.1): resolve the LIVE world id first — it is
+            // cheap (no disk I/O) and is the identity every cached value is
+            // validated against. 0 = world unavailable (early load / between
+            // saves); in that case cached values are still returned so
+            // portraits keep resolving, exactly as before.
+            long liveWorldId = TryGetWorldId();
+
+            // Fast path: resolved earlier this session. D1: a cached entry is
+            // only valid for the world that produced it — a recycled
+            // thingIDNumber in another world must never resolve the previous
+            // world's portrait. Divergent entry → evict and revalidate.
             if (worldIdCache.TryGetValue(pawnId, out long memo))
-                return memo;
+            {
+                if (liveWorldId <= 0L || memo == liveWorldId)
+                    return memo;
+                long _;
+                worldIdCache.TryRemove(pawnId, out _);
+            }
+
             string dir = System.IO.Path.Combine(Application.persistentDataPath, "avatar");
             string sidecarPath = System.IO.Path.Combine(dir, pawnId + ".worldid");
-            
-            // Try to read cached world ID from sidecar
+
+            // Try to read cached world ID from sidecar. D1: validate it
+            // against the live world BEFORE trusting it — a sidecar written
+            // by another world (recycled thingIDNumber across saves) is
+            // treated as ABSENT and revalidated below, never returned.
             try
             {
                 if (System.IO.File.Exists(sidecarPath))
@@ -1133,33 +1153,50 @@ namespace Avatar
                     string text = System.IO.File.ReadAllText(sidecarPath).Trim();
                     if (long.TryParse(text, out long cached))
                     {
-                        worldIdCache[pawnId] = cached;
-                        return cached;
+                        if (liveWorldId <= 0L || cached == liveWorldId)
+                        {
+                            worldIdCache[pawnId] = cached;
+                            return cached;
+                        }
+                        // Sidecar divergent from the live world — fall through
+                        // and revalidate with the live world id.
                     }
                 }
             }
             catch { }
-            
-            // Sidecar missing or invalid â€” try to get the live world ID
-            long worldId = TryGetWorldId();
-            if (worldId > 0L)
+
+            // Sidecar missing, invalid or divergent — (re)validate with the
+            // live world ID and rewrite the sidecar.
+            if (liveWorldId > 0L)
             {
-                // Write it to the sidecar for next time
                 try
                 {
                     if (!System.IO.Directory.Exists(dir))
                         System.IO.Directory.CreateDirectory(dir);
-                    System.IO.File.WriteAllText(sidecarPath, worldId.ToString());
+                    System.IO.File.WriteAllText(sidecarPath, liveWorldId.ToString());
                 }
                 catch { }
-                worldIdCache[pawnId] = worldId;
-                return worldId;
+                worldIdCache[pawnId] = liveWorldId;
+                return liveWorldId;
             }
-            
-            // World unavailable and no cached sidecar â€” fall back to legacy <id>.png
-            // This is temporary and will be fixed once world is up.
+
+            // World unavailable and no usable cached sidecar — fall back to
+            // legacy <id>.png. This is temporary and will be fixed once world
+            // is up.
             return 0L;
         }
+
+        // D2 (wave-0 task 3.2): invalidate the world-id cache on the main
+        // thread at game load. No new lock — ConcurrentDictionary.Clear() is
+        // thread-safe. Clearing alone would be insufficient (the background
+        // thread could repopulate a stale entry), but D1 guarantees every
+        // repopulation revalidates against the live world, so a stale entry
+        // can never be recreated. Called from AvatarGameComponent load hooks.
+        internal static void InvalidateWorldIdCache()
+        {
+            worldIdCache.Clear();
+        }
+
         // Defensive fetch â€” Find.World can be null during early load, between
         // saves, or during world generation. We return 0 as the sentinel; the
         // caller treats that as "world unavailable".
@@ -1221,6 +1258,13 @@ namespace Avatar
             if (pawn == null) return;
             int id = pawn.thingIDNumber;
             if (legacyMigrationChecked.Contains(id)) return;
+            // D1 (wave-0 task 3.4): only migrate with a VALIDATED world
+            // identity. When the live world is unavailable the destination
+            // identity is ambiguous (GetPortraitFileBase falls back to the
+            // legacy <id>.png scheme) — defer without touching any file.
+            // The scan stays un-marked so a later lookup with the world up
+            // retries the migration.
+            if (GetStableWorldId(pawn) == 0L) return;
             legacyMigrationChecked.Add(id);
             try
             {
@@ -1278,6 +1322,12 @@ namespace Avatar
         {
             try
             {
+                // D1 (wave-0 task 3.4): only run when the live world identity
+                // is available. Called from the load hooks where the world is
+                // normally up; if it is not, defer — migrating with an
+                // ambiguous identity could file another world's legacy PNG
+                // under this world's pawn ids. A later load retries.
+                if (TryGetWorldId() <= 0L) return;
                 string dir = System.IO.Path.Combine(Application.persistentDataPath, "avatar");
                 if (!System.IO.Directory.Exists(dir)) return;
                 System.Text.RegularExpressions.Regex re =
@@ -2269,12 +2319,25 @@ namespace Avatar
                 return;
             }
             
-            // (wave-0 task 2.2 / review finding) The negative prompt is passed
-            // separately via the negativePrompt parameter of the call below.
-            // Embedding it here as well duplicated the AVOID block for text-only
-            // providers whose adapters embed the negative internally (Naga.ac,
-            // Pollinations, 1min.ai) and double-instructed providers with a
-            // dedicated negative field (Gemini, OpenRouter, Pixazo).
+            // (wave-0 task 2.1/2.2 — D4) The negative prompt is passed
+            // separately via the negativePrompt parameter of the call below
+            // and is NEVER embedded here in the positive. Verified map of the
+            // 9 adapters (cross-checked against each Call* in ApiClient.cs):
+            //   Dedicated negative field (adapter forwards negativePrompt
+            //   as its own parameter):
+            //     StabilityAI  → text_prompts[1][text]
+            //     Pixazo       → negativePrompt / negative_prompt
+            //     Generic      → {negative_prompt} template placeholder
+            //   Embedding by the adapter (adapter appends the negative to
+            //   the positive exactly once, with its own marker):
+            //     Gemini       → "\n\nIMPORTANT: " + negative
+            //     OpenRouter   → "\n\nIMPORTANT: " + negative
+            //     NagaAc       → ".\n\nAVOID: " + negative
+            //     Pollinations → ". AVOID: " + negative
+            //     OneMinAI     → ".\n\nAVOID: " + negative
+            //     Mistral      → ".\n\nAVOID: " + negative
+            // Embedding it here as well would duplicate the negative for
+            // every provider. The single-occurrence invariant is preserved.
             string combinedPrompt = curPrompts;
             
             string imagePath = manager.SaveToStaticPortrait();

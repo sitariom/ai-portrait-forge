@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>TextLlmPromptReview.Tests</AssemblyName>
+    <RootNamespace>TextLlmPromptReview.Tests</RootNamespace>
+    <!-- SYSLIB0014: WebRequest/HttpWebRequest are intentional — the harness
+         mirrors the mod's net472 production transport contract exactly. -->
+    <NoWarn>$(NoWarn);SYSLIB0014</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Source\TextLlmPromptReview.cs" Link="TextLlmPromptReview.cs" />
+  </ItemGroup>
+
+</Project>

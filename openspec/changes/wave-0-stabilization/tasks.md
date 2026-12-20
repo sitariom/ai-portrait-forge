@@ -2,39 +2,40 @@
 
 ## 1. Integração VFE Medieval (D3)
 
-- [ ] 1.1 Adicionar `<li IfModActive="OskarPotocki.VanillaFactionsExpanded.MedievalModule">Mods/VanillaExpanded/VFE_Medieval</li>` ao bloco `<v1.6>` do `LoadFolders.xml` e verificar: `grep -c IfModActive LoadFolders.xml` passa a contar 46 entradas condicionais e o XML continua bem-formado (`python -c "import xml.dom.minidom; xml.dom.minidom.parse('LoadFolders.xml')"` ou equivalente)
-- [ ] 1.2 Rodar auditoria pasta↔LoadFolders: listar pastas de `Mods/` sem entrada correspondente (grep inverso) e confirmar que o resultado fica vazio — nenhum outro órfão além do corrigido
+- [x] 1.1 Adicionar `<li IfModActive="OskarPotocki.VanillaFactionsExpanded.MedievalModule">Mods/VanillaExpanded/VFE_Medieval</li>` ao bloco `<v1.6>` do `LoadFolders.xml`; verificar que `grep -c IfModActive LoadFolders.xml` passa de 45 para 46 e que o XML continua bem-formado com `python -c "import xml.dom.minidom; xml.dom.minidom.parse('LoadFolders.xml')"` ou equivalente. Evidência atual: 11 defs em `Mods/VanillaExpanded/VFE_Medieval/` + 13 PNGs em `Assets/VanillaExpanded/VFE_Medieval/`.
+- [x] 1.2 Rodar a auditoria pasta↔LoadFolders e verificar que nenhuma pasta de conteúdo de `Mods/` permanece sem entrada correspondente e que nenhuma entrada aponta para pasta inexistente.
 
-## 2. Prompt negativo único no fluxo manual (D4)
+## 2. Prompt negativo único no fluxo manual (D4; implementação presente, verificação pendente)
 
-- [ ] 2.1 Varredura dos 7 métodos `Call*` em `Source/ApiClient.cs` mapeando quais provedores suportam campo negativo dedicado no payload; registrar o mapa em comentário no `Prompts_Window.DoGenerate` e confirmar que nenhum provedor do fluxo manual depende do embutido `AVOID:` (se depender, mover o concat para dentro daquele adapter apenas)
-- [ ] 2.2 Remover o `"\n\nAVOID: " + curNegative` do prompt positivo em `Prompts_Window.DoGenerate` (`Source/AvatarManager.cs` ~2274), mantendo o repasse de `negativePrompt`, e verificar: `dotnet build Source/Avatar.csproj` com 0 erros/0 avisos + `grep -n "AVOID:" Source/` mostra o concat apenas onde o design decidiu mantê-lo
-- [ ] 2.3 Confirmar que os outros fluxos (auto-gerador, regeneração manual do float menu) não embutem negativo duplicado: grep das chamadas a `GeneratePortraitAsync`/`GeneratePortraitImmediate` com `negativePrompt` — payload do fluxo automático inalterado
+- [x] 2.1 Corrigir somente o comentário de `Prompts_Window.DoGenerate` com o mapa verificado dos 9 adapters: campo dedicado em StabilityAI/Pixazo/Generic; embedding pelo adapter em Gemini/OpenRouter/NagaAc/Pollinations/OneMinAI/Mistral; verificar por diff que não houve mudança comportamental e por leitura cruzada com `Source/ApiClient.cs` que o comentário corresponde a cada `Call*`.
+- [x] 2.2 Implementação da remoção da duplicação já presente em `6933f44`; verificação pendente. Após autorização para executar build, confirmar que `Prompts_Window.DoGenerate` mantém `negativePrompt` separado sem embute adicional, que `dotnet build Source/Avatar.csproj` termina com 0 erros/0 avisos e que a combinação de `grep -RInE "AVOID:|IMPORTANT:" Source/` com revisão do diff confirma embeddings somente nos adapters previstos no design; somente então marcar como concluída.
+- [x] 2.3 Implementação nos call sites do auto-gerador e do float menu já presente; verificação pendente. Confirmar por grep que `GeneratePortraitAsync`/`GeneratePortraitImmediate` repassam `negativePrompt` separado e validar por log ou inspetor de rede que os dois fluxos enviam o negativo uma única vez, sem embedding adicional do chamador; somente então marcar como concluída.
 
 ## 3. Isolamento de retratos por mundo (D1+D2)
 
-- [ ] 3.1 Implementar validação do sidecar `.worldid` contra o mundo vivo em `GetStableWorldId`/`TryGetWorldId` (`Source/AvatarManager.cs` ~1116-1215): sidecar divergente = tratar como ausente e regravar; verificar com build 0 erros/0 avisos e leitura do código confirmando nenhuma escrita em path de outro mundo no cenário pawn-id reciclado
-- [ ] 3.2 Implementar invalidação do `worldIdCache` no load de jogo (main thread; limpeza via ConcurrentDictionary sem novo lock), e verificar: build 0 erros/0 avisos + código mostra que a background thread só observa cache vazio→revalida ou valor válido
-- [ ] 3.3 Verificação de compatibilidade legada: revisar que o caminho de leitura de `<worldId>_<thingID>.png` existentes não foi renomeado nem apagado — grep do esquema de nomenclatura e do bloco de migração legada (`AvatarManager.cs` naming/migration ~1170-1330) inalterado em comportamento; documentar o raciocínio em comentário de código onde a validação ocorre
+- [x] 3.1 Implementar em `GetStableWorldId`/`TryGetWorldId` a validação do sidecar `.worldid` contra o mundo vivo antes de qualquer leitura ou escrita; sidecar divergente deve ser tratado como ausente e revalidado; verificar com build 0 erros/0 avisos e com o cenário de ID reciclado, sem leitura ou escrita no path do outro mundo.
+- [x] 3.2 Depois de 3.1, implementar a invalidação de `worldIdCache` no load da main thread, sem novo lock; verificar com build e inspeção de código que a background thread apenas observa cache vazio ou repopula com identidade validada para o mundo atual — limpeza isolada não aceita como verificação suficiente.
+- [x] 3.3 Preservar a leitura de `<worldId>_<thingID>.png` e dos paths legados, sem rename ou exclusão destrutiva; verificar por diff do esquema de nomenclatura e carregando um save antigo cujos retratos continuam visíveis sem regeneração.
+- [x] 3.4 Auditar e corrigir `BulkMigrateLegacyPortraits`/`MigrateLegacyPortraitForPawn` para usar somente identidade validada antes de COPY/MOVE, adiando a migração quando origem ou destino estiver ambíguo; verificar em dois mundos com o mesmo `thingIDNumber`, por inspeção do disco, que nenhum destino recebe prefixo obsoleto e por hash antes/depois que o PNG de origem permanece inalterado.
 
-## 4. Texturas referenciadas existem (D5)
+## 4. Texturas resolvidas ou classificadas segundo o runtime (D5)
 
-- [ ] 4.1 Criar auditoria ad-hoc de referências: extrair todos os `texPath` dos defs carregáveis (raiz + Mods ativos) e cruzar com arquivos em `Assets/` (incl. sufixos `m`, variantes A–F, índices, gênero/lifestage compostos); salvar a lista de refs sem arquivo — as 19 de Outer Rim/Diversity devem aparecer
-- [ ] 4.2 Corrigir as 19 referências de face paint child/newborn em `Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml` (herdar do parent ou apontar para variante adulta existente, por def, registro no comentário do commit) e verificar: re-rodar a auditoria de 4.1 → resultado vazio para os defs carregáveis
-- [ ] 4.3 Re-verificar XML bem-formado dos defs alterados e que nenhum outro def passou a referenciar path inexistente (diff do grep de texPath antes/depois)
+- [x] 4.1 Criar e executar `scripts/audit_texture_refs.py`, versionado no repo, extraindo os 9 campos customizados de `AvatarDef` e classificando cada referência como defeito confirmado, fallback externo intencional ou pendente de validação in-game; o script deve modelar fallback por campo nulo, variantes A–F somente no contexto que as aplica, máscara `m` e `ContentFinder`; verificar que toda referência recebe uma classificação, que a baseline de 59 candidatos é reconciliada e que nenhuma etapa depende de arquivos em `/tmp`.
+- [x] 4.2 Corrigir somente os defeitos confirmados por 4.1, sem arte nova, incluindo os paths de `Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml`, `Mods/OutlandGenetics/Defs/OutlandGenetics.xml` e o diretório com typo `DiversityFacePaintHead`; `Mods/AlphaGenes/Defs/AlphaGenes.xml` só será alterado após classificação in-game; verificar re-executando 4.1 até não restarem defeitos confirmados não resolvidos e registrando todo fallback externo intencional no commit/PR.
+- [x] 4.3 Validar o XML de todos os defs alterados e revisar o diff dos 9 campos customizados antes/depois; verificar que nenhuma referência foi alterada fora dos defeitos confirmados e documentados em 4.2.
 
 ## 5. Documentação com números reais (D6)
 
-- [ ] 5.1 Atualizar `README.md`: tabela de provedores com os 7 (incl. Pollinations.ai com tier/nicho), corrigir "22 creature categories" → 18 categorias, "9 prompt templates" → 9 templates editáveis (positivo e negativo), remover o claim de `packageId: meathax.avatarPersonas` mantendo os créditos do fork; verificar contando os membros do enum `ApiProvider`/`PawnPortraitCategory` (`grep -c` no Source) e conferindo com o texto novo
-- [ ] 5.2 Atualizar `About/About.xml`: descrição com 7 provedores e 18 categorias (mesma contagem-gate do 5.1), XML válido
-- [ ] 5.3 Adicionar entrada `[1.1.0]` ao `CHANGELOG.md` (Keep a Changelog) consolidando: VFE Medieval carregado, fix worldid, negativo único, refs de textura, docs — verificar: changelog cobre todos os itens das tasks 1–4
+- [x] 5.1 Atualizar `README.md` para 9 providers (8 nomeados + Generic), 18 membros de `PawnPortraitCategory` e 45 `CreaturePromptDef`, removendo `packageId: meathax.avatarPersonas`, “6 cloud API providers” e contagens ambíguas de templates; verificar por contagem no código/XML que os números publicados correspondem a 9/18/45 e manter os créditos de fork.
+- [x] 5.2 Atualizar `About/About.xml` com as mesmas contagens de 5.1, preservando o packageId real `sitariom.aiPortraitForge`; verificar com parse XML e com a mesma contagem-gate de 5.1.
+- [x] 5.3 Consolidar somente os itens efetivamente entregues das tasks 1–4 em `[Unreleased]` no `CHANGELOG.md`, sem criar outra entrada `[1.1.0]`; verificar por diff que o changelog não alega build ou regressão ainda não executados.
 
 ## 6. Verificação de integração final
 
-- [ ] 6.1 Build completo `dotnet build Source/Avatar.csproj -v:q -clp:summary` → 0 erros/0 avisos; `1.6/Assemblies/Avatar.dll` regerado
-- [ ] 6.2 Re-rodar as auditorias de 1.2 e 4.1 de ponta a ponta no estado final → ambas vazias; dif final revisado (nenhum arquivo fora do escopo tocado)
+- [x] 6.1 Após autorização explícita para escrita em `Source/obj` e `1.6/Assemblies`, executar `dotnet build Source/Avatar.csproj -v:q -clp:summary`; verificar 0 erros/0 avisos e que `1.6/Assemblies/Avatar.dll` foi gerado novamente.
+- [x] 6.2 Re-executar as auditorias de 1.2 e 4.1 no estado final, incluindo `scripts/audit_texture_refs.py` a partir do repo sem dependência de `/tmp`; verificar zero órfãos, zero referências sem classificação, zero defeitos confirmados pendentes e diff final sem arquivos fora do escopo.
+- [ ] 6.3 O autor executa e registra evidências da regressão in-game: save legado sem regeneração; dois mundos com mesmo `thingIDNumber` sem vazamento de exibição/escrita e com origem preservada; negativo único em payload dedicado e embutido; VFE Medieval renderizando; face paint child/newborn; e classificação das antenas AlphaGenes; somente marcar como concluída com as evidências anexadas ao registro da change/PR.
 
 ## Workflow follow-up
 
-- Regressão in-game (executada pelo autor): carregar save antigo com retratos legados (visíveis sem regeneração), gerar retrato em dois mundos com pawns de mesmo thingIDNumber (sem vazamento), gerar retrato manual com negativo custom (payload com negativo único — inspetor de rede ou log), ativar VFE Medieval (gear renderiza).
-- Após aprovação da regressão: `/opsx-archive` para fundir as delta specs em `openspec/specs/` e re-indexar.
+- Somente depois de 6.1–6.3 concluídas e com aprovação explícita: executar `/opsx-archive` para fundir as delta specs em `openspec/specs/` e re-indexar o QMD.

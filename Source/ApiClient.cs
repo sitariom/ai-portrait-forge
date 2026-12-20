@@ -171,12 +171,78 @@ namespace Avatar
             string capturedImagePath = imagePath;
             string capturedOutputPath = outputPath;
 
+            // --- Text LLM prompt review settings snapshot (D1/D6) ---
+            // Captured on the calling thread alongside the existing snapshot.
+            TextLlmReviewConfig capturedTextLlmConfig = null;
+            try
+            {
+                AvatarMod m = LoadedModManager.GetMod<AvatarMod>();
+                if (m?.settings != null)
+                {
+                    AvatarSettings s = m.settings;
+                    capturedTextLlmConfig = new TextLlmReviewConfig
+                    {
+                        Enabled = s.textLlmEnabled,
+                        Endpoint = s.textLlmEndpoint?.Trim() ?? "",
+                        Model = s.textLlmModel?.Trim() ?? "",
+                        ApiKey = s.textLlmApiKey?.Trim() ?? "",
+                        TimeoutSeconds = s.textLlmTimeoutSeconds,
+                        ReuseActiveKey = s.textLlmReuseActiveKey
+                    };
+                }
+            }
+            catch { /* fail-open: null config means review disabled */ }
+
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 bool success = false;
                 string error = null;
                 try
                 {
+                    // === Text LLM prompt review interception (D1) ===
+                    // Runs once, after the snapshot, before the dispatch chain.
+                    // Only capturedPrompts (core) and capturedNegative are
+                    // replaced on a valid response. Prefix, suffix, prepend,
+                    // wrappers and adapter composition are preserved.
+                    if (capturedTextLlmConfig != null && capturedTextLlmConfig.Enabled)
+                    {
+                        try
+                        {
+                            var reviewResult = TextLlmPromptReview.Review(
+                                capturedTextLlmConfig,
+                                capturedPrompts,
+                                capturedNegative,
+                                (int)capturedProvider,
+                                GetProviderDisplayName(capturedProvider),
+                                capturedModel,
+                                capturedApiKey,
+                                IsKeyReuseCompatible(capturedProvider),
+                                SendTextLlmRequest);
+
+                            if (reviewResult.Applied)
+                            {
+                                capturedPrompts = reviewResult.Positive;
+                                capturedNegative = reviewResult.Negative;
+                                Log.Message("Avatar API: text LLM prompt review applied for " +
+                                    GetProviderDisplayName(capturedProvider) + ".");
+                            }
+                            else if (reviewResult.WarningCode != null &&
+                                     reviewResult.WarningCode != "disabled")
+                            {
+                                // Sanitized warning — category only, no secrets,
+                                // no prompt content (D5).
+                                Log.Warning("Avatar API: text LLM review skipped (" +
+                                    reviewResult.WarningCode + "); using original prompts.");
+                            }
+                        }
+                        catch (Exception reviewEx)
+                        {
+                            // Fail-open: never let the review break generation.
+                            Log.Warning("Avatar API: text LLM review threw (" +
+                                reviewEx.GetType().Name + "); using original prompts.");
+                        }
+                    }
+
                     // Read the pixel-art PNG into memory (skip if file doesn't exist or provider is text-only)
                     byte[] imageBytes = null;
                     bool hasImageFile = File.Exists(capturedImagePath);
@@ -1693,6 +1759,108 @@ namespace Avatar
                     message = "Mistral unreachable: " + we.Message;
                 return false;
             }
+        }
+
+        // =========================================================================
+        // Text LLM Prompt Review — production HTTP sender (D4)
+        //
+        // Synchronous HttpWebRequest on the same ThreadPool work item as the
+        // image generation. Single attempt, no retry. Bearer auth.
+        // Logs are sanitized: no API keys, no prompt content, no raw bodies.
+        // =========================================================================
+
+        /// <summary>
+        /// Production HTTP sender for the text LLM review step.
+        /// Matches the TextLlmHttpSender delegate signature.
+        /// </summary>
+        private static TextLlmHttpResult SendTextLlmRequest(
+            string url, string apiKey, string requestJson, int timeoutSeconds)
+        {
+            try
+            {
+                byte[] bodyBytes = Encoding.UTF8.GetBytes(requestJson);
+
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "POST";
+                req.ContentType = "application/json";
+                req.Accept = "application/json";
+                req.Headers["Authorization"] = "Bearer " + apiKey;
+                req.Timeout = timeoutSeconds * 1000;
+                req.ReadWriteTimeout = timeoutSeconds * 1000;
+                req.ContentLength = bodyBytes.Length;
+
+                using (Stream reqStream = req.GetRequestStream())
+                {
+                    reqStream.Write(bodyBytes, 0, bodyBytes.Length);
+                }
+
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    string responseBody;
+                    using (StreamReader reader = new StreamReader(resp.GetResponseStream()))
+                    {
+                        responseBody = reader.ReadToEnd();
+                    }
+                    return TextLlmHttpResult.Success((int)resp.StatusCode, responseBody);
+                }
+            }
+            catch (WebException we)
+            {
+                // Sanitized error categorization — never log the key, headers,
+                // request body, or raw response (D5).
+                if (we.Response is HttpWebResponse hwr)
+                {
+                    int status = (int)hwr.StatusCode;
+                    string body = null;
+                    try
+                    {
+                        using (StreamReader sr = new StreamReader(hwr.GetResponseStream()))
+                            body = sr.ReadToEnd();
+                    }
+                    catch { }
+                    return TextLlmHttpResult.Success(status, body ?? "");
+                }
+
+                if (we.Status == WebExceptionStatus.Timeout)
+                    return TextLlmHttpResult.Error("timeout");
+
+                return TextLlmHttpResult.Error("transport_error");
+            }
+            catch (Exception)
+            {
+                return TextLlmHttpResult.Error("transport_error");
+            }
+        }
+
+        /// <summary>
+        /// Returns the display name for an ApiProvider enum value.
+        /// Used for the text LLM review descriptor.
+        /// </summary>
+        private static string GetProviderDisplayName(ApiProvider provider)
+        {
+            switch (provider)
+            {
+                case ApiProvider.GoogleGemini: return "GoogleGemini";
+                case ApiProvider.OpenRouter:   return "OpenRouter";
+                case ApiProvider.Pixazo:       return "Pixazo";
+                case ApiProvider.NagaAc:       return "NagaAc";
+                case ApiProvider.StabilityAI:  return "StabilityAI";
+                case ApiProvider.Pollinations: return "Pollinations";
+                case ApiProvider.Generic:      return "Generic";
+                case ApiProvider.OneMinAI:     return "OneMinAI";
+                case ApiProvider.Mistral:      return "Mistral";
+                default:                       return "Unknown";
+            }
+        }
+
+        /// <summary>
+        /// Returns true if the active image provider's API key can be reused
+        /// for the text LLM endpoint (OpenAI-compatible Bearer auth).
+        /// Initially: Mistral and OpenRouter (D4/D6).
+        /// </summary>
+        private static bool IsKeyReuseCompatible(ApiProvider provider)
+        {
+            return provider == ApiProvider.Mistral || provider == ApiProvider.OpenRouter;
         }
 
         // =========================================================================

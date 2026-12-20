@@ -1,0 +1,43 @@
+AI Portrait Forge — texture reference audit (runtime-aware, D5)
+Total non-null path references scanned: 1286
+Unresolved references: 33
+  external_fallback_candidate    33
+
+== external_fallback_candidate ==
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Dathomirian_Female0 | Avatar.AvatarFacePaintDef.femaleChildPath = OuterRim/Diversity/FacePaint/Dathomirian_FemaleChild0
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Dathomirian_Female1 | Avatar.AvatarFacePaintDef.femaleChildPath = OuterRim/Diversity/FacePaint/Dathomirian_FemaleChild1
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Dathomirian_Female2 | Avatar.AvatarFacePaintDef.femaleChildPath = OuterRim/Diversity/FacePaint/Dathomirian_FemaleChild2
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Dathomirian_Female3 | Avatar.AvatarFacePaintDef.femaleChildPath = OuterRim/Diversity/FacePaint/Dathomirian_FemaleChild3
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Dathomirian_Male0 | Avatar.AvatarFacePaintDef.maleChildPath = OuterRim/Diversity/FacePaint/Dathomirian_MaleChild0
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Dathomirian_Male1 | Avatar.AvatarFacePaintDef.maleChildPath = OuterRim/Diversity/FacePaint/Dathomirian_MaleChild1
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Dathomirian_Male2 | Avatar.AvatarFacePaintDef.maleChildPath = OuterRim/Diversity/FacePaint/Dathomirian_MaleChild2
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Dathomirian_Male3 | Avatar.AvatarFacePaintDef.maleChildPath = OuterRim/Diversity/FacePaint/Dathomirian_MaleChild3
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Mirialan0 | Avatar.AvatarFacePaintDef.unisexChildPath = OuterRim/Diversity/FacePaint/Mirialan_Child0
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Mirialan0 | Avatar.AvatarFacePaintDef.unisexNewbornPath = OuterRim/Diversity/FacePaint/Mirialan_Newborn0
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Mirialan1 | Avatar.AvatarFacePaintDef.unisexChildPath = OuterRim/Diversity/FacePaint/Mirialan_Child1
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Mirialan1 | Avatar.AvatarFacePaintDef.unisexNewbornPath = OuterRim/Diversity/FacePaint/Mirialan_Newborn1
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Mirialan2 | Avatar.AvatarFacePaintDef.unisexChildPath = OuterRim/Diversity/FacePaint/Mirialan_Child2
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Mirialan2 | Avatar.AvatarFacePaintDef.unisexNewbornPath = OuterRim/Diversity/FacePaint/Mirialan_Newborn2
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran0 | Avatar.AvatarFacePaintDef.unisexChildPath = OuterRim/Diversity/FacePaint/Pantoran_Child0
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran0 | Avatar.AvatarFacePaintDef.unisexNewbornPath = OuterRim/Diversity/FacePaint/Pantoran_Newborn0
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran1 | Avatar.AvatarFacePaintDef.unisexChildPath = OuterRim/Diversity/FacePaint/Pantoran_Child1
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran1 | Avatar.AvatarFacePaintDef.unisexNewbornPath = OuterRim/Diversity/FacePaint/Pantoran_Newborn1
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran2 | Avatar.AvatarFacePaintDef.unisexChildPath = OuterRim/Diversity/FacePaint/Pantoran_Child2
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran2 | Avatar.AvatarFacePaintDef.unisexNewbornPath = OuterRim/Diversity/FacePaint/Pantoran_Newborn2
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran3 | Avatar.AvatarFacePaintDef.unisexChildPath = OuterRim/Diversity/FacePaint/Pantoran_Child3
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran3 | Avatar.AvatarFacePaintDef.unisexNewbornPath = OuterRim/Diversity/FacePaint/Pantoran_Newborn3
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran4 | Avatar.AvatarFacePaintDef.unisexChildPath = OuterRim/Diversity/FacePaint/Pantoran_Child4
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran4 | Avatar.AvatarFacePaintDef.unisexNewbornPath = OuterRim/Diversity/FacePaint/Pantoran_Newborn4
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran5 | Avatar.AvatarFacePaintDef.unisexChildPath = OuterRim/Diversity/FacePaint/Pantoran_Child5
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran5 | Avatar.AvatarFacePaintDef.unisexNewbornPath = OuterRim/Diversity/FacePaint/Pantoran_Newborn5
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran6 | Avatar.AvatarFacePaintDef.unisexChildPath = OuterRim/Diversity/FacePaint/Pantoran_Child6
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran6 | Avatar.AvatarFacePaintDef.unisexNewbornPath = OuterRim/Diversity/FacePaint/Pantoran_Newborn6
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran7 | Avatar.AvatarFacePaintDef.unisexChildPath = OuterRim/Diversity/FacePaint/Pantoran_Child7
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran7 | Avatar.AvatarFacePaintDef.unisexNewbornPath = OuterRim/Diversity/FacePaint/Pantoran_Newborn7
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran8 | Avatar.AvatarFacePaintDef.unisexChildPath = OuterRim/Diversity/FacePaint/Pantoran_Child8
+  Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml | FacePaint_Pantoran8 | Avatar.AvatarFacePaintDef.unisexNewbornPath = OuterRim/Diversity/FacePaint/Pantoran_Newborn8
+  Mods/OutlandGenetics/Defs/OutlandGenetics.xml | Outland_FaceTendrils | Avatar.AvatarFacialDef.unisexPath = OuterRim/Diversity/FaceTendrils
+
+Note: 'external_fallback_candidate' references may resolve via
+ContentFinder from the integration-target mod at runtime; they are
+NOT edited without in-game classification (design D5).

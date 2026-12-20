@@ -36,3 +36,7 @@ Assets/gray.png
 
 # RimWorld
 *.rws
+
+# Test project build output
+**/bin/
+**/obj/

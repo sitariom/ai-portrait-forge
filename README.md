@@ -2,7 +2,7 @@
 
 > **AI-generated portraits for ANY pawn. No local GPU required.**
 
-Generate stunning AI portraits for your colonists, animals, mechanoids, and creatures using cloud APIs. Choose from **40 art styles**, customize **9 prompt templates**, and watch your pawns come to life.
+Generate stunning AI portraits for your colonists, animals, mechanoids, and creatures using cloud APIs. Choose from **40 art styles**, **9 providers**, and customizable prompt templates, and watch your pawns come to life.
 
 ---
 
@@ -31,6 +31,19 @@ Generate stunning AI portraits for your colonists, animals, mechanoids, and crea
 
 **1min.ai notes**: pick your model in Mod Options — `qwen-image-2.1-turbo` (default, cheapest verified at ~30k credits/image), `black-forest-labs/flux-2-klein-4b` (~48k credits) or any custom model ID. Test Connection validates your key without spending credits. Get an API key at [1min.ai](https://app.1min.ai/) (Profile → API).
 
+### 🤖 Text LLM Prompt Review (Optional)
+
+Before sending prompts to the image provider, an optional **text LLM** can review and rewrite the positive core and negative prompt — optimized for the **active image provider and model**. Configure any OpenAI-compatible `/chat/completions` endpoint (Mistral, OpenRouter, or your own).
+
+- **Disabled by default** — enable in Mod Options → "Text LLM Prompt Review"
+- **Provider-aware** — the LLM receives context about the active image provider's negative-prompt mode (dedicated field vs embedding), deterministic components the adapter appends later, and transport restrictions
+- **Fail-open** — on timeout, HTTP error, or invalid response, the original prompts are used and generation continues uninterrupted
+- **Privacy notice** — when enabled, prompt data is sent to a second service before image generation
+- **Key reuse** — optionally reuse the active image provider's key (Mistral/OpenRouter only)
+- **Connection test** — validates endpoint/model/key with a single minimal call (no image generated)
+
+**Presets**: Mistral AI (`https://api.mistral.ai/v1`) and OpenRouter (`https://openrouter.ai/api/v1`) quick-fill buttons in settings.
+
 ### 🎨 40 Art Styles
 
 **Classic**: Realistic, Noir, Steampunk, Cyberpunk, Pop Art, Claymation, Ukiyo-e, Pixel Art
@@ -54,8 +67,8 @@ Generate stunning AI portraits for your colonists, animals, mechanoids, and crea
 - **Supernatural Entities** — undead, demons, celestials, elementals, aberrations, mutants, constructs, slimes, anomaly entities
 - **Other / Unknown** — fallback for any modded creature
 
-### 🎯 9 Customizable Prompt Templates
-Each creature category has its own **positive** and **negative** prompt template, fully editable in Mod Options.
+### 🎯 Customizable Prompt Templates
+9 editable positive + negative template pairs in Mod Options (humanoid + 8 creature-category slots covering the 18 `PawnPortraitCategory` members), plus 45 `CreaturePromptDef` entries for specific races.
 
 ### 🎮 Pixel-Art Base Avatars
 - Vanilla-style pixel art for human pawns (50+ layered sprites)
@@ -92,7 +105,7 @@ Each creature category has its own **positive** and **negative** prompt template
 | [Avatar - Personas](https://steamcommunity.com/sharedfiles/filedetails/?id=3111373293) | **Meathax** | Original pixel-art avatar system, mod compatibility, and rendering engine |
 | [Avatar](https://steamcommunity.com/sharedfiles/filedetails/?id=3726781409) | **bolphen** | Original codebase foundation and Steam Workshop distribution |
 
-**This fork is identified as a direct descendant of Avatar - Personas** (`packageId: meathax.avatarPersonas`), preserving compatibility with existing saves and mod lists.
+**This fork is a direct descendant of Avatar - Personas**, preserving compatibility with existing saves and mod lists. The real packageId is `sitariom.aiPortraitForge` (see `About/About.xml`).
 
 **Also thanks to:**
 - [Harmony](https://github.com/pardeike/HarmonyRimWorld) by **Brrainz** — patching library
@@ -100,9 +113,9 @@ Each creature category has its own **positive** and **negative** prompt template
 
 **What changed from the original:**
 - ❌ Removed local ComfyUI/SDXL pipeline (~14GB downloads, GPU required)
-- ✅ Added 6 cloud API providers (no GPU, no downloads)
+- ✅ Added 9 cloud API providers (no GPU, no downloads)
 - ✅ 40 art styles (up from 7)
-- ✅ 22 creature categories with per-category templates
+- ✅ 18 creature categories (PawnPortraitCategory) with 45 CreaturePromptDef entries and per-category templates
 - ✅ 9 customizable positive + negative prompt templates
 - ✅ Full prompt editor (positive + negative, both editable)
 - ✅ Automatic background removal (transparent PNG output)
