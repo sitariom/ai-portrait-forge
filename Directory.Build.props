@@ -1,0 +1,15 @@
+<Project>
+  <!--
+    Steam Workshop publishing convention (SteamWorkshopAgent).
+    Enables `publish-deployed <repo> <tag> <contentFolder> --backend steamcmd`
+    for updating Workshop item 3856436279 from a synced staging folder
+    (C:/Users/simoe/tools/workshop-staging/AIPortraitForge).
+    These are custom MSBuild properties — inert to the mod build itself.
+  -->
+  <PropertyGroup>
+    <ModFileName>AIPortraitForge</ModFileName>
+    <ModName>AI Portrait Forge</ModName>
+    <Repository>https://github.com/sitariom/ai-portrait-forge</Repository>
+    <ModVersion>1.3.0</ModVersion>
+  </PropertyGroup>
+</Project>
