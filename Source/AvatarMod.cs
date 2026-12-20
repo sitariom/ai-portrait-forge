@@ -4,6 +4,9 @@ using System.Collections.Generic;
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Net;
+using System.IO;
+using System.Threading;
 using UnityEngine;
 using Verse;
 #if !(v1_3 || v1_4)
@@ -397,6 +400,72 @@ namespace Avatar
                 Text.Font = GameFont.Small;
             }
             listingStandard.GapLine();
+
+            // ============================================================
+            // TEXT LLM PROMPT REVIEW (optional pre-generation optimizer)
+            // ============================================================
+            Text.Font = GameFont.Medium;
+            listingStandard.Label((TaggedString)"Text LLM Prompt Review (optional)");
+            Text.Font = GameFont.Small;
+
+            // Privacy / cost / latency warning — always visible (D6)
+            Text.Font = GameFont.Tiny;
+            listingStandard.Label((TaggedString)"Warning: when enabled, the positive prompt, negative prompt and pawn data are sent to the configured text LLM endpoint BEFORE image generation — in addition to the image provider. This may incur additional cost and latency. The feature is disabled by default.", -1);
+            Text.Font = GameFont.Small;
+
+            listingStandard.CheckboxLabeled("Enable text LLM prompt review (all 3 flows)", ref settings.textLlmEnabled);
+
+            if (settings.textLlmEnabled)
+            {
+                listingStandard.Label((TaggedString)"Endpoint (OpenAI-compatible base URL or full /chat/completions URL):", -1);
+                settings.textLlmEndpoint = listingStandard.TextEntry(settings.textLlmEndpoint ?? "");
+
+                listingStandard.Label((TaggedString)"Text LLM Model:", -1);
+                settings.textLlmModel = listingStandard.TextEntry(settings.textLlmModel ?? "");
+
+                // Preset shortcuts for common providers
+                if (listingStandard.ButtonText("Preset: Mistral AI (api.mistral.ai/v1)"))
+                {
+                    settings.textLlmEndpoint = "https://api.mistral.ai/v1";
+                    if (string.IsNullOrWhiteSpace(settings.textLlmModel))
+                        settings.textLlmModel = "ministral-3b-latest";
+                }
+                if (listingStandard.ButtonText("Preset: OpenRouter (openrouter.ai/api/v1)"))
+                {
+                    settings.textLlmEndpoint = "https://openrouter.ai/api/v1";
+                    if (string.IsNullOrWhiteSpace(settings.textLlmModel))
+                        settings.textLlmModel = "mistralai/ministral-3b";
+                }
+
+                // Key reuse is only offered for compatible providers (D6)
+                bool reuseCompatible = settings.apiProvider == ApiProvider.Mistral ||
+                                       settings.apiProvider == ApiProvider.OpenRouter;
+                if (reuseCompatible)
+                {
+                    listingStandard.CheckboxLabeled(
+                        "Reuse active image provider's API key (Mistral/OpenRouter only)",
+                        ref settings.textLlmReuseActiveKey);
+                }
+                else
+                {
+                    settings.textLlmReuseActiveKey = false;
+                }
+
+                if (!settings.textLlmReuseActiveKey)
+                {
+                    listingStandard.Label((TaggedString)"Text LLM API Key:", -1);
+                    settings.textLlmApiKey = listingStandard.TextEntry(settings.textLlmApiKey ?? "");
+                }
+
+                listingStandard.Label((TaggedString)"Timeout (seconds, 5–120, default 20):", -1);
+                string timeoutBuf = settings.textLlmTimeoutSeconds.ToString();
+                listingStandard.TextFieldNumericLabeled("", ref settings.textLlmTimeoutSeconds, ref timeoutBuf, 5, 120);
+
+                if (listingStandard.ButtonText("Test Text LLM Connection"))
+                    TestTextLlmConnection(settings);
+            }
+
+            listingStandard.GapLine();
             // ============================================================
             // ART STYLE SELECTOR
             // ============================================================
@@ -604,6 +673,165 @@ namespace Avatar
             {
                 testResultMessage = (success ? "✅ OK: " : "❌ Failed: ") + message;
             });
+        }
+
+        /// <summary>
+        /// Tests the text LLM connection with at most ONE minimal chat
+        /// completion call. Never generates an image. Distinguishes
+        /// 401/403 (bad key) from unreachable service. Warns about
+        /// possible token consumption (D6 / task 3.4).
+        /// </summary>
+        private static void TestTextLlmConnection(AvatarSettings s)
+        {
+            testResultMessage = "Testing text LLM (may consume a few tokens)...";
+
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string msg;
+                bool ok = TryTestTextLlmConnection(s, out msg);
+                string captured = (ok ? "✅ Text LLM OK: " : "❌ Text LLM Failed: ") + msg;
+                LongEventHandler.ExecuteWhenFinished(() => testResultMessage = captured);
+            });
+        }
+
+        private static bool TryTestTextLlmConnection(AvatarSettings s, out string message)
+        {
+            message = "";
+            try
+            {
+                // Resolve the effective API key (own or reused)
+                string effectiveKey;
+                bool reuseCompatible = s.apiProvider == ApiProvider.Mistral ||
+                                       s.apiProvider == ApiProvider.OpenRouter;
+                string activeKey = null;
+                if (reuseCompatible)
+                {
+                    activeKey = s.apiProvider == ApiProvider.Mistral
+                        ? s.mistralApiKey?.Trim()
+                        : s.openRouterApiKey?.Trim();
+                }
+
+                var config = new TextLlmReviewConfig
+                {
+                    Enabled = true,
+                    Endpoint = s.textLlmEndpoint?.Trim() ?? "",
+                    Model = s.textLlmModel?.Trim() ?? "",
+                    ApiKey = s.textLlmApiKey?.Trim() ?? "",
+                    TimeoutSeconds = s.textLlmTimeoutSeconds,
+                    ReuseActiveKey = s.textLlmReuseActiveKey
+                };
+
+                string configWarning = config.Validate(out effectiveKey, activeKey, reuseCompatible);
+                if (configWarning != null)
+                {
+                    switch (configWarning)
+                    {
+                        case "config_missing_endpoint": message = "Endpoint is empty."; break;
+                        case "config_missing_model":    message = "Model is empty."; break;
+                        case "config_missing_api_key":  message = "API key is empty (or enable key reuse)."; break;
+                        default:                        message = "Incomplete configuration."; break;
+                    }
+                    return false;
+                }
+
+                // Build a minimal chat-completions request — one tiny call.
+                string url = TextLlmPromptReview.NormalizeEndpoint(config.Endpoint);
+                string requestJson = "{" +
+                    "\"model\":\"" + TextLlmPromptReview.JsonEscape(config.Model) + "\"," +
+                    "\"messages\":[{\"role\":\"user\",\"content\":\"Say OK\"}]," +
+                    "\"max_tokens\":5" +
+                    "}";
+
+                int timeout = TextLlmPromptReview.ClampTimeout(config.TimeoutSeconds);
+                var result = SendTextLlmRequestForTest(url, effectiveKey, requestJson, timeout);
+
+                if (result.ErrorCategory == "timeout")
+                {
+                    message = "Request timed out after " + timeout + "s.";
+                    return false;
+                }
+                if (result.ErrorCategory != null)
+                {
+                    message = "Service unreachable (" + result.ErrorCategory + ").";
+                    return false;
+                }
+                if (result.HttpStatusCode == 401 || result.HttpStatusCode == 403)
+                {
+                    message = "API key invalid or not authorized (HTTP " + result.HttpStatusCode + ").";
+                    return false;
+                }
+                if (result.HttpStatusCode == 404)
+                {
+                    message = "Model or endpoint not found (HTTP 404). Check the model name and endpoint URL.";
+                    return false;
+                }
+                if (result.HttpStatusCode < 200 || result.HttpStatusCode >= 300)
+                {
+                    message = "HTTP " + result.HttpStatusCode + ".";
+                    return false;
+                }
+
+                message = "Connected successfully (model: " + config.Model + "). Note: this test consumed a small number of tokens.";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                message = "Error: " + ex.GetType().Name;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Minimal HTTP sender for the connection test. Duplicates the
+        /// production sender logic but lives here to avoid circular deps.
+        /// </summary>
+        private static TextLlmHttpResult SendTextLlmRequestForTest(
+            string url, string apiKey, string requestJson, int timeoutSeconds)
+        {
+            try
+            {
+                byte[] bodyBytes = System.Text.Encoding.UTF8.GetBytes(requestJson);
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "POST";
+                req.ContentType = "application/json";
+                req.Accept = "application/json";
+                req.Headers["Authorization"] = "Bearer " + apiKey;
+                req.Timeout = timeoutSeconds * 1000;
+                req.ReadWriteTimeout = timeoutSeconds * 1000;
+                req.ContentLength = bodyBytes.Length;
+
+                using (Stream reqStream = req.GetRequestStream())
+                    reqStream.Write(bodyBytes, 0, bodyBytes.Length);
+
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                {
+                    string body;
+                    using (StreamReader reader = new StreamReader(resp.GetResponseStream()))
+                        body = reader.ReadToEnd();
+                    return TextLlmHttpResult.Success((int)resp.StatusCode, body);
+                }
+            }
+            catch (WebException we)
+            {
+                if (we.Response is HttpWebResponse hwr)
+                {
+                    string body = null;
+                    try
+                    {
+                        using (StreamReader sr = new StreamReader(hwr.GetResponseStream()))
+                            body = sr.ReadToEnd();
+                    }
+                    catch { }
+                    return TextLlmHttpResult.Success((int)hwr.StatusCode, body ?? "");
+                }
+                if (we.Status == WebExceptionStatus.Timeout)
+                    return TextLlmHttpResult.Error("timeout");
+                return TextLlmHttpResult.Error("transport_error");
+            }
+            catch (Exception)
+            {
+                return TextLlmHttpResult.Error("transport_error");
+            }
         }
 
         public static string GetArtStylePrompt(ArtStyle style, string customPrompt)
@@ -1022,6 +1250,17 @@ namespace Avatar
         public string mistralApiKey = "";
         public string mistralModel = "ministral-3b-latest";
 
+        // === Text LLM Prompt Review (add-text-llm-prompt-review) ===
+        // Optional pre-generation review of the positive core + negative by a
+        // configurable OpenAI-compatible text LLM. Disabled by default.
+        // See openspec/changes/add-text-llm-prompt-review/design.md (D6).
+        public bool textLlmEnabled = false;
+        public string textLlmEndpoint = "";
+        public string textLlmModel = "";
+        public string textLlmApiKey = "";
+        public int textLlmTimeoutSeconds = 20;
+        public bool textLlmReuseActiveKey = false;
+
         // Art style
         public ArtStyle artStyle = ArtStyle.None;
         public string customStylePrompt = "";
@@ -1097,6 +1336,13 @@ namespace Avatar
             Scribe_Values.Look(ref oneMinAiModel, "oneMinAiModel", "qwen-image-2.1-turbo");
             Scribe_Values.Look(ref mistralApiKey, "mistralApiKey");
             Scribe_Values.Look(ref mistralModel, "mistralModel", "ministral-3b-latest");
+            // Text LLM prompt review settings (disabled by default — D6)
+            Scribe_Values.Look(ref textLlmEnabled, "textLlmEnabled", false);
+            Scribe_Values.Look(ref textLlmEndpoint, "textLlmEndpoint", "");
+            Scribe_Values.Look(ref textLlmModel, "textLlmModel", "");
+            Scribe_Values.Look(ref textLlmApiKey, "textLlmApiKey", "");
+            Scribe_Values.Look(ref textLlmTimeoutSeconds, "textLlmTimeoutSeconds", 20);
+            Scribe_Values.Look(ref textLlmReuseActiveKey, "textLlmReuseActiveKey", false);
             Scribe_Values.Look(ref artStyle, "artStyle", ArtStyle.None);
             Scribe_Values.Look(ref customStylePrompt, "customStylePrompt");
             Scribe_Values.Look(ref apiNegativePrompt, "apiNegativePrompt");

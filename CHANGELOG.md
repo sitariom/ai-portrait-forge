@@ -4,7 +4,30 @@ All notable changes to AI Portrait Forge will be documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-20
+
+### Added
+
+- **Text LLM Prompt Review** (optional, disabled by default) — before image generation, a configurable OpenAI-compatible text LLM reviews and rewrites the positive prompt core and negative prompt, optimized for the active image provider and model
+  - New pure helper `Source/TextLlmPromptReview.cs` — zero Verse/Unity dependencies, fully unit-tested (78 tests in `tests/TextLlmPromptReview.Tests`: 59 unit with fakes + 19 real-HTTP loopback with `HttpListener` on 127.0.0.1)
+  - Provider capability descriptor for all 9 providers: negative mode (dedicated field vs embedding), deterministic components the adapter appends after review, transport restrictions (e.g. Pollinations GET/414 risk)
+  - Strict JSON protocol: response must be a flat `{positive, negative}` object — markdown, missing/empty/duplicate fields, and responses >32,768 chars are rejected
+  - Central interception in `ApiClient.GeneratePortraitAsync` — only the positive core and negative are replaced; prefixes, suffixes, wrappers and adapter composition are preserved
+  - Fail-open fallback: timeout, HTTP error (401/403/414/429/5xx), invalid JSON, or incomplete config → original prompts used, generation continues, sanitized warning logged (no secrets, no prompt content)
+  - Configurable timeout 5–120s (default 20s), single attempt, no retry
+  - Settings: enable toggle, endpoint, model, API key, timeout, optional key reuse (Mistral/OpenRouter only), privacy/cost warning, connection test (single minimal call, no image generated)
+  - Endpoint normalization: accepts base URL or full `/chat/completions` URL
+  - Preset buttons for Mistral AI and OpenRouter endpoints
+  - Implements OpenSpec change `add-text-llm-prompt-review` (design decisions D1–D7)
+- **VFE Medieval integration now loads** (wave-0 task 1 / D3): added the missing `IfModActive="OskarPotocki.VanillaFactionsExpanded.MedievalModule"` entry to `LoadFolders.xml` — 11 defs + 13 textures already in the repo were previously unread by the game. Folder↔LoadFolders audit (`scripts/audit_loadfolders.py`): 46 entries, zero orphans, zero phantoms.
+- **Runtime-aware texture reference audit** (wave-0 task 4 / D5): new versioned script `scripts/audit_texture_refs.py` (report in `scripts/audit_texture_refs_report.txt`) modeling the real runtime resolution — null-field lifestage fallback, A–F gene/hediff variants, `m` mask suffix, ContentFinder external fallback. Scans 1,286 non-null path references.
+
+### Fixed
+
+- **Cross-world portrait contamination** (wave-0 task 3 / D1+D2): `GetStableWorldId` now validates the `.worldid` sidecar and the in-memory cache against the LIVE world id before any read/write — a sidecar or cache entry written by another world (recycled `thingIDNumber` across saves) is treated as absent and revalidated, never returned. `AvatarGameComponent.LoadedGame`/`FinalizeInit` invalidate `worldIdCache` on the main thread (no new locks; D1 guarantees repopulation revalidates). Legacy migrations (`MigrateLegacyPortraitForPawn`, `BulkMigrateLegacyPortraits`) defer when the world identity is ambiguous, without touching source PNGs. Legacy path formats remain readable.
+- **Dathomirian face-paint newborn references** (wave-0 task 4.2): removed 8 `maleNewbornPath`/`femaleNewbornPath` fields pointing into the nonexistent typo'd directory `OuterRim/DiversityFacePaintHead/` — no newborn art exists; the fields are now null so the runtime inherits from the parent (newborn→child→adult fallback). Zero confirmed defects remain in the audit; 33 external-fallback candidates intentionally left for in-game classification.
+- **Negative-prompt map comment** (wave-0 task 2 / D4): corrected the adapter map comment in `Prompts_Window.DoGenerate` — dedicated negative field: StabilityAI/Pixazo/Generic; adapter embedding: Gemini/OpenRouter (`IMPORTANT:`), NagaAc/Pollinations/OneMinAI/Mistral (`AVOID:`). No behavioral change; all 3 generation call sites verified passing the negative separately.
+- **Documentation numbers** (wave-0 task 5 / D6): README/About now state the measured counts — 9 providers (8 named + Generic), 18 `PawnPortraitCategory` members, 45 `CreaturePromptDef`; removed the false `packageId: meathax.avatarPersonas` claim (real: `sitariom.aiPortraitForge`) and the obsolete "6 cloud API providers" text.
 
 ## [1.2.0] - 2026-12-14
 

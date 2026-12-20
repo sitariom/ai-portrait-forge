@@ -53,6 +53,12 @@ namespace Avatar
         public override void LoadedGame()
         {
             base.LoadedGame();
+            // D2 (wave-0 task 3.2): invalidate the world-id cache on the main
+            // thread at load. After D1, any background-thread repopulation
+            // revalidates against the live world, so no stale entry can be
+            // recreated. Must run BEFORE the bulk migration below, which
+            // resolves portrait paths through the same identity.
+            AvatarManager.InvalidateWorldIdCache();
             // Bulk-migrate legacy <name>_<id>.png \u2192 <id>.png file names. Runs
             // once per loaded save, idempotent (no-op when the avatar folder is
             // already clean), and cheap (one Directory.GetFiles + a regex pass).
@@ -63,6 +69,9 @@ namespace Avatar
         {
             base.FinalizeInit();
             // FinalizeInit fires on fresh games too (where LoadedGame does NOT).
+            // Invalidate the world-id cache here as well (D2) — a fresh game is
+            // a different world from any previous session.
+            AvatarManager.InvalidateWorldIdCache();
             // Run the bulk migration here as well so a fresh-game session with
             // legacy portrait files from a previous install also gets cleaned up.
             AvatarManager.BulkMigrateLegacyPortraits();

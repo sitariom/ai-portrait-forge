@@ -38,6 +38,7 @@
         <li IfModActive="OskarPotocki.VFE.Classical">Mods/VanillaExpanded/VFE_Classical</li>
         <li IfModActive="oskarpotocki.vfe.empire">Mods/VanillaExpanded/VFE_Empire</li>
         <li IfModActive="OskarPotocki.VFE.Mechanoid">Mods/VanillaExpanded/VFE_Mechanoids</li>
+        <li IfModActive="OskarPotocki.VanillaFactionsExpanded.MedievalModule">Mods/VanillaExpanded/VFE_Medieval</li>
         <li IfModActive="oskarpotocki.vfe.pirates">Mods/VanillaExpanded/VFE_Pirates</li>
         <li IfModActive="OskarPotocki.VanillaFactionsExpanded.SettlersModule">Mods/VanillaExpanded/VFE_Settlers</li>
         <li IfModActive="oskarpotocki.vfe.tribals">Mods/VanillaExpanded/VFE_Tribals</li>

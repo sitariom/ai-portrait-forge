@@ -337,56 +337,48 @@
         <defName>FacePaint_Dathomirian_Male0</defName>
         <malePath>OuterRim/Diversity/FacePaint/Dathomirian_Male0</malePath>
         <maleChildPath>OuterRim/Diversity/FacePaint/Dathomirian_MaleChild0</maleChildPath>
-        <maleNewbornPath>OuterRim/DiversityFacePaintHead/Dathomirian_MaleNewborn0</maleNewbornPath>
     </Avatar.AvatarFacePaintDef>
 
     <Avatar.AvatarFacePaintDef>
         <defName>FacePaint_Dathomirian_Male1</defName>
         <malePath>OuterRim/Diversity/FacePaint/Dathomirian_Male1</malePath>
         <maleChildPath>OuterRim/Diversity/FacePaint/Dathomirian_MaleChild1</maleChildPath>
-        <maleNewbornPath>OuterRim/DiversityFacePaintHead/Dathomirian_MaleNewborn1</maleNewbornPath>
     </Avatar.AvatarFacePaintDef>
 
     <Avatar.AvatarFacePaintDef>
         <defName>FacePaint_Dathomirian_Male2</defName>
         <malePath>OuterRim/Diversity/FacePaint/Dathomirian_Male2</malePath>
         <maleChildPath>OuterRim/Diversity/FacePaint/Dathomirian_MaleChild2</maleChildPath>
-        <maleNewbornPath>OuterRim/DiversityFacePaintHead/Dathomirian_MaleNewborn2</maleNewbornPath>
     </Avatar.AvatarFacePaintDef>
 
     <Avatar.AvatarFacePaintDef>
         <defName>FacePaint_Dathomirian_Male3</defName>
         <malePath>OuterRim/Diversity/FacePaint/Dathomirian_Male3</malePath>
         <maleChildPath>OuterRim/Diversity/FacePaint/Dathomirian_MaleChild3</maleChildPath>
-        <maleNewbornPath>OuterRim/DiversityFacePaintHead/Dathomirian_MaleNewborn3</maleNewbornPath>
     </Avatar.AvatarFacePaintDef>
 
     <Avatar.AvatarFacePaintDef>
         <defName>FacePaint_Dathomirian_Female0</defName>
         <femalePath>OuterRim/Diversity/FacePaint/Dathomirian_Female0</femalePath>
         <femaleChildPath>OuterRim/Diversity/FacePaint/Dathomirian_FemaleChild0</femaleChildPath>
-        <femaleNewbornPath>OuterRim/DiversityFacePaintHead/Dathomirian_FemaleNewborn0</femaleNewbornPath>
     </Avatar.AvatarFacePaintDef>
 
     <Avatar.AvatarFacePaintDef>
         <defName>FacePaint_Dathomirian_Female1</defName>
         <femalePath>OuterRim/Diversity/FacePaint/Dathomirian_Female1</femalePath>
         <femaleChildPath>OuterRim/Diversity/FacePaint/Dathomirian_FemaleChild1</femaleChildPath>
-        <femaleNewbornPath>OuterRim/DiversityFacePaintHead/Dathomirian_FemaleNewborn1</femaleNewbornPath>
     </Avatar.AvatarFacePaintDef>
 
     <Avatar.AvatarFacePaintDef>
         <defName>FacePaint_Dathomirian_Female2</defName>
         <femalePath>OuterRim/Diversity/FacePaint/Dathomirian_Female2</femalePath>
         <femaleChildPath>OuterRim/Diversity/FacePaint/Dathomirian_FemaleChild2</femaleChildPath>
-        <femaleNewbornPath>OuterRim/DiversityFacePaintHead/Dathomirian_FemaleNewborn2</femaleNewbornPath>
     </Avatar.AvatarFacePaintDef>
 
     <Avatar.AvatarFacePaintDef>
         <defName>FacePaint_Dathomirian_Female3</defName>
         <femalePath>OuterRim/Diversity/FacePaint/Dathomirian_Female3</femalePath>
         <femaleChildPath>OuterRim/Diversity/FacePaint/Dathomirian_FemaleChild3</femaleChildPath>
-        <femaleNewbornPath>OuterRim/DiversityFacePaintHead/Dathomirian_FemaleNewborn3</femaleNewbornPath>
     </Avatar.AvatarFacePaintDef>
 
     <Avatar.AvatarHeadboneDef>

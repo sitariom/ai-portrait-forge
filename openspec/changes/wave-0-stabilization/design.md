@@ -2,58 +2,52 @@
 
 ## Context
 
-v1.0.3, RimWorld 1.6, C# net472, build verde (0 erros/0 avisos). Quatro defeitos endereçados (ver proposal.md — Why):
+Estado reconciliado em 2026-12-19 sobre v1.2.0; a motivação e o escopo estão em `proposal.md` — Why. A resolução de path roda na main thread e na background thread de I/O, por isso `worldIdCache` é um `ConcurrentDictionary`. A migração legada executa no load e compartilha essa resolução, podendo também gravar arquivos com a identidade errada se sidecar/cache estiver obsoleto.
 
-1. `AvatarManager.cs:1116-1215` — `GetStableWorldId()` grava sidecar `<pawnId>.worldid` num diretório user-wide e mantém `worldIdCache` (ConcurrentDictionary) que nunca é limpo. `thingIDNumber` recicla entre mundos → pawn do mundo B herda sidecar do mundo A e resolve `A_500.png`.
-2. `LoadFolders.xml` — 45 entradas condicionais vs 46 pastas em `Mods/`; `Mods/VanillaExpanded/VFE_Medieval` (11 defs + 13 PNGs) sem entrada.
-3. `AvatarManager.cs:2274` (`Prompts_Window.DoGenerate`) embute `"\n\nAVOID: " + curNegative` no positivo e repassa `negativePrompt: curNegative`; `ApiClient.cs:604/744` (Gemini/OpenRouter) anexam reforço ao negativo.
-4. `Mods/OuterRim/Diversity/Defs/OuterRim_Diversity.xml` referencia 19 PNGs inexistentes (Dathomirian/Mirialan/Pantoran child/newborn); padrão existente: Togruta tem variantes child/newborn em `Assets/OuterRim/Diversity/FacePaint/`.
-
-Constraint estrutural: a resolução de path roda na main thread **e** na background thread de I/O (`worldIdCache` é concorrente por isso — comentários em `AvatarManager.cs:1103-1113`). Qualquer fix precisa ser thread-safe ou restringir a invalidação à main thread.
+Constraints estruturais: qualquer fix de cache deve ser thread-safe e restringir a invalidação à main thread; paths legados devem continuar legíveis; `ApiProvider` é append-only e seus membros não podem ser renomeados; `Lib.Harmony` permanece pinned em 2.4.1. Não existe suite automatizada no repo — os gates são build, auditorias reprodutíveis e regressão in-game. Nenhum build ou teste foi executado nesta reconciliação de artefatos.
 
 ## Goals / Non-Goals
 
 **Goals:**
-- Isolar retratos por mundo vivo com o mínimo de mudança no esquema de arquivos (sem renomear PNGs existentes).
-- Fazer a integração VFE Medieval carregar com 1 linha.
-- Eliminar a duplicação de negativo no fluxo manual sem tocar os outros 6 fluxos.
-- Tornar determinístico o estado "def referencia textura que existe".
-- Docs espelhando os números reais.
+- Aplicar uma única invariante de identidade de mundo a leitura, escrita e migração, com mínima mudança no esquema de arquivos.
+- Fazer a auditoria de conteúdo reproduzir a resolução real do runtime e classificar fallbacks antes de propor correções.
+- Corrigir o mapa técnico de negativo sem alterar o comportamento já entregue.
+- Manter verificação reprodutível e rollback cirúrgico por slice.
 
 **Non-Goals:**
-- Sem refactor arquitetural (interface de provider, estilos declarativos — Onda 2).
-- Sem mudanças em threads/assincronia (RemoveBackground, backoff — Onda 1).
-- Sem gerar as 19 texturas como novas arte — corrigimos as referências, não criamos arte.
-- Sem tocar no packageId ou no esquema de migração de nomenclatura existente.
+- Sem refactor de interface de providers, estilos declarativos ou arquitetura de threads/assincronia.
+- Sem arte nova, renomeação destrutiva de PNGs ou mudança no packageId.
+- Sem alterar `ApiProvider`, `Lib.Harmony` ou dependências.
+- Sem estender a spec `ai-providers` aos 9 providers — isso é uma change futura.
 
 ## Decisions
 
-**D1 — Validar sidecar contra o mundo vivo em vez de removê-lo.** Ao ler o sidecar, comparar seu conteúdo com o `worldId` do mundo atualmente carregado; divergência = tratar como ausente (regravar/revalidar). Alternativa considerada: extinguir o sidecar e derivar tudo do cache em memória — rejeitada porque a background thread de I/O resolve paths sem acesso barato ao estado do jogo em alguns caminhos, e o sidecar é o mecanismo existente de persistência entre sessões. Custo: uma comparação de string por resolução.
+**D1 — Validar sidecar contra o mundo vivo antes de qualquer I/O, incluindo migração.** `GetStableWorldId`/`TryGetWorldId` comparam o sidecar com o `worldId` atual; divergência é tratada como ausente e revalidada. `BulkMigrateLegacyPortraits`/`MigrateLegacyPortraitForPawn` usam a mesma identidade validada antes de COPY/MOVE; se origem ou destino ainda estiver ambíguo, a migração é adiada sem alterar o PNG de origem. Alternativa considerada: extinguir o sidecar e derivar tudo do cache — rejeitada porque a background thread nem sempre tem acesso barato ao estado do jogo e o sidecar já é o mecanismo de persistência entre sessões.
 
-**D2 — Invalidar o cache por mundo, na main thread.** No gancho de load de jogo (já coberto por `AvatarGameComponent`/`LoadedGame`), limpar as entradas de `worldIdCache` do mundo anterior. Não introduzir lock novo: manter o `ConcurrentDictionary` e limpar via `TryRemove`/reconstrução por chave, de forma que a background thread só observe estados válidos (ou vazio → revalida via sidecar, que D1 protege). Alternativa: chavear o cache por `worldId` (dicionário aninhado) — rejeitada por adicionar complexidade a código legado que a Onda 2 pode reescrever de verdade.
+**D2 — Invalidar o cache na main thread somente depois de D1.** No gancho de load de `AvatarGameComponent`, invalidar `worldIdCache` sem introduzir lock novo. A background thread pode observar cache vazio, mas só repopula com identidade validada para o mundo atual; limpar o cache isoladamente é insuficiente porque uma entrada obsoleta poderia ser recriada. Alternativas consideradas: apenas `Clear` no load — rejeitada pela race de repopulação; chavear o cache por `worldId` — rejeitada pela complexidade adicional em código legado.
 
-**D3 — VFE Medieval: 1 linha no LoadFolders.** `<li IfModActive="OskarPotocki.VanillaFactionsExpanded.MedievalModule">Mods/VanillaExpanded/VFE_Medieval</li>`, no bloco `<v1.6>`, junto às demais VanillaExpanded. Sem validador de consistência pasta↔LoadFolders nesta onda (vira tarefa de verificação manual/audit no tasks.md; generalizar é Onda 2+).
+**D3 — VFE Medieval: uma entrada no LoadFolders.** Adicionar `<li IfModActive="OskarPotocki.VanillaFactionsExpanded.MedievalModule">Mods/VanillaExpanded/VFE_Medieval</li>` no bloco `<v1.6>`. A auditoria confirmou 45 entradas atuais, uma pasta órfã e 11 defs + 13 PNGs já presentes. Alternativa considerada: criar um validador geral pasta↔LoadFolders agora — adiada para outra onda; a auditoria pontual fica nas tasks 1.1–1.2.
 
-**D4 — Negativo duplicado: remover o embutido, preservar o campo.** Em `Prompts_Window.DoGenerate`, apagar o `"\n\nAVOID: "` concatenado ao positivo e continuar repassando `curNegative` como `negativePrompt`. Os provedores já recebem o negativo dedicado (Gemini/OpenRouter/Pixazo/NagaAc/Stability) — o embutido era redundância do fluxo manual, não um recurso para provedores sem campo negativo (Pollinations/Generic usam só o positivo com prefixo próprio em `ApiClient`). Verificação por leitura dos 7 `Call*`: se algum provedor do fluxo manual não tem campo negativo e dependia do embutido, mover o `AVOID:` para dentro daquele adapter apenas.
+**D4 — Preservar a correção de negativo já entregue e corrigir somente seu mapa.** A remoção da duplicação foi implementada na v1.1.0 (`6933f44`). O mapa verificado dos 9 adapters é: campo dedicado em StabilityAI (`text_prompts[1]`), Pixazo (`negativePrompt`/`negative_prompt`) e Generic (`{negative_prompt}`); embedding pelo adapter em Gemini, OpenRouter, NagaAc, Pollinations, OneMinAI e Mistral. O trabalho restante é corrigir o comentário de `Prompts_Window.DoGenerate` e os artefatos, sem mudar payload. Alternativa considerada: reimplementar D4 ou remover o embedding dos adapters — rejeitada por duplicar trabalho e alterar contratos de providers sem necessidade.
 
-**D5 — 19 texturas: corrigir referências, não criar arte.** Preferência: apontar child/newborn para as variantes adultas existentes (comportamento visual consistente com o fallback de layer pulada, mas sem busca a arquivo inexistente); se o def permitir, omitir a variante child/herdar do parent. Alternativa (gerar as 19 arte) — rejeitada nesta onda: arte nova exige revisão estética fora do escopo de estabilização.
+**D5 — Auditar texturas com um modelo do runtime, não apenas existência em `Assets/`.** Na implementação, `scripts/audit_texture_refs.py` extrairá os 9 campos customizados de `AvatarDef` e classificará cada referência como defeito confirmado, fallback externo intencional ou pendente de validação in-game. O modelo inclui: fallback newborn→child→adult somente por campo nulo; variantes A–F somente em `HandleRenderNode`/gene com `texPaths`; máscara `m`; e `ContentFinder` para texturas fornecidas por outro mod ativo. A baseline ingênua (59 candidatos, 7 falsos positivos condicionais, 41 OuterRim/OutlandGenetics e 11 AlphaGenes) serve apenas para reconcilear o escopo, não como lista cega de edição. Somente defeitos confirmados serão corrigidos, sem arte nova; a escolha entre herdar do parent ou apontar para variante existente será registrada por def na task 4.2. Alternativa considerada: grep de paths × `find Assets` — rejeitada por falsos positivos de ContentFinder/variantes e falsos negativos de fallback por campo nulo.
 
-**D6 — Docs com números medidos.** README/About: 7 provedores (tabela inclui Pollinations), 18 categorias, 9 templates editáveis (9 pos + 9 neg), remover o claim de `packageId: meathax.avatarPersonas` (o packageId real é `sitariom.aiPortraitForge`; manter os créditos de fork no bloco Credits). CHANGELOG: entrada `[1.1.0]` consolidando a onda.
+**D6 — Documentar somente números medidos e com significado explícito.** README/About usarão 9 providers (8 nomeados + Generic), 18 membros de `PawnPortraitCategory` e 45 `CreaturePromptDef`, removendo o packageId falso e “6 cloud API providers”. O packageId real permanece `sitariom.aiPortraitForge`. O CHANGELOG usará `[Unreleased]`; uma futura release definirá versão e data. Alternativa considerada: manter “22 categorias/templates” ou publicar uma contagem ambígua de templates — rejeitada por não corresponder a uma unidade medida.
 
 ## Risks / Trade-offs
 
-- [Fix do sidecar introduz regressão em worlds legados] → Cenário "Retratos legados continuam utilizáveis" é o gate: migrar só o necessário, sem renomear PNGs; teste de regressão manual no tasks.md.
-- [Background thread lê cache no meio da limpeza (race)] → D2 limpa apenas na main thread em gancho de load, quando não há geração em voo (o auto-gerador faz safety-scan de 20s e a fila zera no load); ConcurrentDictionary garante atomicidade por operação.
-- [D4 quebra provedor sem campo negativo] → tarefa exige varredura dos 7 `Call*` antes de remover o embutido; adapter sem campo negativo recebe o `AVOID:` internamente (D4 fallback).
-- [D5 muda face paint de crianças de 3 raças] → trade-off explícito: hoje a layer falha silenciosamente procurando arquivo ausente; depois, resolve para variante adulta (melhor que vazio).
+- [Regressão em saves e retratos legados] → preservar leitura e nomenclatura existente; regressão manual com save antigo sem regeneração.
+- [Migração grava destino com prefixo de mundo errado] → D1 antes de COPY/MOVE; na dúvida, adiar sem alterar a origem; teste com dois mundos e inspeção do disco.
+- [Background thread repopula cache obsoleto após limpeza] → D1 é pré-requisito de D2; toda repopulação valida a identidade do mundo atual.
+- [Auditoria marca fallback válido como defeito ou aceita path inválido] → classificar contexto de consumo, variantes, campo nulo e ContentFinder; casos AlphaGenes indefinidos vão para validação in-game antes de edição.
+- [Mapa de negativo volta a divergir dos adapters] → task 2.1 corrige o comentário com o mapa de 9 adapters; regressão manual verifica payload dedicado e embutido.
+- [Build gera artefatos não autorizados] → `dotnet build` somente após autorização explícita para escrita em `Source/obj` e `1.6/Assemblies`; nenhum resultado de build é alegado nesta reconciliação.
 
 ## Migration Plan
 
-1. Implementar em ordem: D3 (1 linha, isolado) → D4 (fluxo único) → D1+D2 (juntos, mesma invariante) → D5 → D6.
-2. `dotnet build Source/Avatar.csproj` após cada mudança em Source/ (gate: 0 erros/0 avisos).
-3. Verificação de conteúdo: script de auditoria ad-hoc (grep paths de defs × `find Assets`) listando referências sem arquivo — deve sair vazio para os defs carregáveis.
-4. Rollback: cada item é um commit cirúrgico; reverter individualmente não afeta os demais.
-
-## Open Questions
-
-- D5: herdar variantes child do parent vs. apontar para a variante adulta — decidir por def durante a implementação, conforme a estrutura do def (ambas satisfazem a spec; registro no PR).
+1. **Slice 0 — reconciliação artifact-only**: aprovar e aplicar proposal, delta specs, design e tasks; nenhum código, build ou archive.
+2. **Slices isolados de baixo risco**: D3 no `LoadFolders.xml` e correção do comentário D4; gates de XML/contagem e build após mudança em `Source/`, mediante autorização explícita.
+3. **D1+D2 juntos**: implementação de worldid, cache e migração legada; build 0 erros/0 avisos e regressão in-game de dois mundos + save legado com inspeção dos arquivos.
+4. **D5**: criar `scripts/audit_texture_refs.py`, executar e classificar a baseline, corrigir somente defeitos confirmados e re-rodar a auditoria; parse XML e diff dos defs alterados.
+5. **D6**: atualizar README/About/CHANGELOG com contagens medidas e `[Unreleased]`.
+6. **Gates finais**: build completo, auditorias de ponta a ponta, diff revisado e regressão in-game aprovada pelo autor. Rollback por commits cirúrgicos por slice; `/opsx-archive` somente após aprovação explícita.
